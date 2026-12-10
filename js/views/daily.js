@@ -1,6 +1,6 @@
 // Daily activity — the evening log. Built for speed: missed days one tap away, yesterday's tasks reusable.
 import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { db, S, esc, today, addD, fmt, days, hrs, entry, workdaysBack, isHoliday, toast, errMsg } from '../core.js';
+import { C, D, db, S, esc, today, addD, fmt, days, hrs, entry, workdaysBack, isHoliday, toast, errMsg } from '../core.js';
 
 const CATS = ['Teaching / lectures', 'Lab / practicals', 'Student mentoring', 'Admissions & outreach', 'Exams & evaluation', 'Admin & documentation', 'Meetings', 'Research & publications', 'Events & activities', 'Training / learning', 'Field / site work', 'Other'];
 const STAT = ['Done', 'In progress', 'Blocked'];
@@ -97,7 +97,7 @@ document.addEventListener('click', async e => {
     t.disabled = true; m.textContent = 'Filing…';
     const d = { emp: S.me.emp, uid: S.uid, date: F.date, mode: F.mode, tasks, win: String(F.win || '').trim().slice(0, 600), block: String(F.block || '').trim().slice(0, 600), plan: String(F.plan || '').trim().slice(0, 600), energy: +F.energy || 3, at: Date.now() };
     try {
-      await setDoc(doc(db, 'days', F.date), { [S.me.emp]: d }, { merge: true });
+      await setDoc(D('days', F.date), { [S.me.emp]: d }, { merge: true });
       try { localStorage.removeItem(`snbp-draft-${S.me.emp}-${F.date}`); } catch (_) {}
       (S.days[F.date] || (S.days[F.date] = {}))[S.me.emp] = d;
       const next = missingDays().find(x => x !== F.date);

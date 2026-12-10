@@ -1,6 +1,20 @@
 # SNBP ERP
 
-A free, ready-to-use ERP for the institute. **Phase 1 (live): Staff & HR core.**
+A free, ready-to-use ERP for one or many colleges. **Live: platform + Staff & HR + Academics + Reports + Appraisal.**
+
+## Multi-college platform
+- **Main admin** (you) sees **All colleges**, opens a new college in one form, and can enter any college to help.
+- Each new college gets its **own admin**, who receives an **email with their login and one-time password**, then adds their own staff, classes and students. Colleges cannot see each other's data.
+- Each college has its own login link `app.html?c=<college-code>` and its own public board `./?c=<college-code>`.
+- The first time the existing SNBP admin signs in after this update, the original data moves into the first college **SNBP Wakad Campus** (`snbp-wakad`).
+
+## Academics
+- **Classes & subjects**: program, year, semester, division, academic year, class teacher, subjects with faculty.
+- **Students**: full records with parent details; paste from Excel/CSV to import a whole class; promote a class to the next semester (history kept).
+- **Attendance**: per lecture and subject; everyone present by default, tap the absentees or type their roll numbers; month summary and students below the target.
+- **Marks & exams**: exam types from settings (internal, mid, end-semester, practical); fast keyboard entry; result sheet with ranks and grades.
+- **Reports**: pick a student, tick what to include (details, parent, attendance summary / by subject / by month, marks by exam, result & grade, remarks, signatures), choose **academic year, semesters or months**, and print a polished report card for parents. A matching **staff report** covers daily activity, leave, teaching load, lectures recorded and appraisal.
+- **Performance appraisal**: yearly self-appraisal (teaching, research, contribution, self-ratings) → HOD review → Principal's final score, grade and recommendation, with figures pulled automatically from the ERP.
 
 | Link | What it is |
 |---|---|
@@ -32,7 +46,7 @@ Leave flow: employee → HOD recommends → Principal approves. HOD → Principa
 - **People & accounts** (Admin, Sub-admin): create, edit, promote, close; welcome emails
 - **Institute settings** (Admin, Sub-admin): name, departments, leave types and quotas, holidays, log and reminder times
 
-**Coming next** (shown in the app): Recruitment, Students & admissions, Attendance, Timetable, Fees, Examinations, Library, Payroll.
+**Coming next** (shown in the app): Recruitment, Admissions, Timetable, Fees, Library, Payroll, and a parent login.
 
 ## New staff, step by step
 1. Admin → **People & accounts → + New staff account**: name, Employee ID, email, level, designation, department. A one-time password is filled in.
@@ -60,8 +74,9 @@ After changing `firestore.rules`, paste it into Firebase → Firestore → Rules
 | `firestore.rules` | Database security rules |
 | `apps-script/` | Free email sender (welcome, leave, reminders) |
 
-## Data (Firestore collections)
-`staff` (accounts and levels), `profiles` (private details), `roster` (public names for the board), `logins` (email or ID → login), `days` (daily activity, one document per day), `leaves`, `notices`, `settings/main`, `outbox` (emails waiting to be sent), `meta/setup`.
+## Data (Firestore)
+Platform: `supers` (main admins), `colleges` (one per college), `users` (account → college), `logins` (college~ID or email → login), `outbox` (emails waiting), `meta/platform`.
+Per college, under `colleges/<code>/`: `staff`, `profiles`, `roster`, `days`, `leaves`, `notices`, `settings/main`, `classes`, `students`, `attendance` (one document per class per month), `exams` (one per class per semester), `appraisals`.
 
 ## Backups
 Admins can download any period's activity as CSV from **Team activity**. Firebase's automatic backups need the paid plan.

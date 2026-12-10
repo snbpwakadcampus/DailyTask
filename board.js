@@ -1,6 +1,6 @@
 // SNBP Team Board — public, read-only, live. Reads roster/* and days/* (no login needed).
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getFirestore, collection, query, where, onSnapshot, documentId } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, query, where, onSnapshot, documentId, getDocs, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const CFG = window.SNBP_CONFIG || {};
 const $ = s => document.querySelector(s);
@@ -28,19 +28,35 @@ const av = (emp, size) => `<span class="av" style="background:${colOf(emp)}${siz
 const entry = (emp, d) => (S.days[d] || {})[emp];
 
 /* ---------- data ---------- */
+// Each college has its own board: index.html?c=<college code>. Without a code, pick a college.
 if (!CFG.firebase?.apiKey) { $('#headline').textContent = 'The board is not connected yet.'; $('#liveTag').hidden = true; }
-else {
+else (async () => {
   const db = getFirestore(initializeApp(CFG.firebase));
-  onSnapshot(collection(db, 'roster'), sn => { S.roster = sn.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, fail);
+  let cid = new URLSearchParams(location.search).get('c') || '';
+  let colleges = [];
+  try { colleges = (await getDocs(collection(db, 'colleges'))).docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.active !== false); } catch (_) {}
+  if (!cid && colleges.length === 1) cid = colleges[0].id;
+  if (!cid && colleges.length > 1) { picker(colleges); return; }
+  const col = colleges.find(c => c.id === cid);
+  if (col) { $('#org').textContent = col.short || col.name; document.title = `${col.short || col.name} Team Board · Live`; }
+  for (const a of document.querySelectorAll('a.login')) a.href = 'app.html' + (cid ? '?c=' + encodeURIComponent(cid) : '');
+  const path = (...p) => cid ? collection(db, 'colleges', cid, ...p) : collection(db, ...p);
+  onSnapshot(path('roster'), sn => { S.roster = sn.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, fail);
   S.watch = () => {
     const lo = addD(S.date, -13), hi = S.date;
     if (lo === S.lo && hi === S.hi) return;
     S.lo = lo; S.hi = hi; if (S.off) S.off();
-    S.off = onSnapshot(query(collection(db, 'days'), where(documentId(), '>=', lo), where(documentId(), '<=', hi)), sn => {
+    S.off = onSnapshot(query(path('days'), where(documentId(), '>=', lo), where(documentId(), '<=', hi)), sn => {
       const o = {}; for (const d of sn.docs) o[d.id] = d.data(); S.days = o; render();
     }, fail);
   };
   S.watch();
+})();
+function picker(list) {
+  document.querySelector('.hero').innerHTML = `<div class="wrap"><div class="score" style="grid-template-columns:1fr"><div><div class="kick">Team boards</div><h1 id="headline" style="margin-bottom:18px">Choose a college</h1>
+    <div class="tiles">${list.sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(c => `<a class="tile" style="text-decoration:none;color:inherit" href="?c=${encodeURIComponent(c.id)}"><div class="ph"><span class="av" style="background:${colOf(c.id)}">${esc(initials(c.short || c.name))}</span><div><b>${esc(c.name)}</b><span>${esc(c.city || '')}</span></div></div></a>`).join('')}</div></div></div></div>`;
+  for (const s of document.querySelectorAll('section.spot, section.wall, section.wrap')) s.hidden = true;
+  $('#liveTag').hidden = true;
 }
 function fail(e) { $('#err').textContent = 'Could not load the board right now. ' + (e?.code === 'permission-denied' ? 'The database rules need updating.' : 'Check your connection.'); $('#liveTag').hidden = true; }
 

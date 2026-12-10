@@ -1,6 +1,6 @@
 // Leave — apply, track, approve. Chain: employee → HOD (recommend) → Principal (approve); HOD → Principal; Principal / Sub-admin → Admin.
 import { collection, doc, addDoc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { db, S, esc, today, fmt, days, isHoliday, setting, lvlOf, isManager, isApprover, isHod, activeStaff, av, toast, errMsg, byUid } from '../core.js';
+import { C, D, db, S, esc, today, fmt, days, isHoliday, setting, lvlOf, isManager, isApprover, isHod, activeStaff, av, toast, errMsg, byUid } from '../core.js';
 
 let tab = null, busy = false;
 const ST = { pending_hod: ['Waiting for HOD', 'wip'], pending_principal: ['Waiting for Principal', 'wip'], pending_admin: ['Waiting for Admin', 'wip'], approved: ['Approved', 'tl'], rejected: ['Rejected', 'cl'], cancelled: ['Cancelled', ''] };
@@ -19,7 +19,7 @@ const canAct = l => l.uid !== S.uid && (
   (lvlOf(S.me) === 'principal' && ['pending_hod', 'pending_principal'].includes(l.status)) ||
   (isHod(S.me) && l.status === 'pending_hod' && l.dept === S.me.dept));
 export const pendingForMe = () => S.leaves.filter(canAct);
-async function mail(kind, toUids, data) { for (const u of [...new Set(toUids)].slice(0, 10)) { try { await addDoc(collection(db, 'outbox'), { kind, toUid: u, data, at: Date.now() }); } catch (_) {} } }
+async function mail(kind, toUids, data) { for (const u of [...new Set(toUids)].slice(0, 10)) { try { await addDoc(collection(db, 'outbox'), { kind, toUid: u, cid: S.cid, data, at: Date.now() }); } catch (_) {} } }
 
 export default {
   render(el) {
@@ -73,7 +73,7 @@ document.addEventListener('click', async e => {
   else { status = 'approved'; action = 'approved'; }
   busy = true; b.disabled = true;
   try {
-    await updateDoc(doc(db, 'leaves', id), { status, updatedAt: Date.now(), history: [...(l.history || []), { by: S.uid, byName: S.me.name, action, note, at: Date.now() }] });
+    await updateDoc(D('leaves', id), { status, updatedAt: Date.now(), history: [...(l.history || []), { by: S.uid, byName: S.me.name, action, note, at: Date.now() }] });
     if (status === 'pending_principal') await mail('leave_request', approversFor('pending_principal', l.dept), { name: l.name, type: l.type, from: l.from, to: l.to, days: l.days, reason: l.reason, via: S.me.name });
     if (['approved', 'rejected'].includes(status) || status === 'pending_principal') await mail('leave_decision', [l.uid], { status, by: S.me.name, type: l.type, from: l.from, to: l.to, note });
     toast(status === 'cancelled' ? 'Request cancelled.' : `Leave ${action}.`);
@@ -92,7 +92,7 @@ document.addEventListener('submit', async e => {
   const rec = { uid: S.uid, emp: me.emp, name: me.name, dept: me.dept || '', level: lvlOf(me), type, from, to, half, days: n, reason: document.getElementById('lvWhy').value.trim().slice(0, 400), status, history: [{ by: S.uid, byName: me.name, action: 'applied', note: '', at: Date.now() }], createdAt: Date.now() };
   m.textContent = 'Sending…';
   try {
-    await addDoc(collection(db, 'leaves'), rec);
+    await addDoc(C('leaves'), rec);
     await mail('leave_request', approversFor(status, me.dept || ''), { name: me.name, type, from, to, days: n, reason: rec.reason });
     toast('Leave request sent.'); tab = 'mine'; rr();
   } catch (x) { m.textContent = errMsg(x); }

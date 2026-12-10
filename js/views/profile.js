@@ -1,7 +1,7 @@
 // My profile — every basic detail an institute keeps about a staff member.
 import { doc, setDoc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { db, auth, S, esc, PROFILE, ALL_FIELDS, filled, profilePct, missingRequired, lvlName, showId, av, toast, errMsg, realEmail } from '../core.js';
+import { C, D, db, auth, S, esc, PROFILE, ALL_FIELDS, filled, profilePct, missingRequired, lvlName, showId, av, toast, errMsg, realEmail } from '../core.js';
 
 export function fieldsHtml(fields, p) {
   return `<div class="fgrid">${fields.map(([k, label, type, req]) => {
@@ -44,8 +44,8 @@ export default {
       const data = { ...p, ...readFields(f, ALL_FIELDS) }, miss = missingRequired(data);
       if (miss.length) { toast('Please fill: ' + miss.map(x => x[1]).join(', '), true); return; }
       try {
-        await setDoc(doc(db, 'profiles', S.uid), { ...data, updatedAt: Date.now() }, { merge: true });
-        await updateDoc(doc(db, 'staff', S.uid), { profilePct: profilePct(data), phone: data.phone || '', profileAt: Date.now() });
+        await setDoc(D('profiles', S.uid), { ...data, updatedAt: Date.now() }, { merge: true });
+        await updateDoc(D('staff', S.uid), { profilePct: profilePct(data), phone: data.phone || '', profileAt: Date.now() });
         editing = false; toast('Profile saved.');
       } catch (x) { toast(errMsg(x), true); }
     });

@@ -1,7 +1,7 @@
 // SNBP ERP — shared core: Firebase, state, roles, helpers.
 import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, doc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 export const CFG = window.SNBP_CONFIG || {};
 export const configured = !!(CFG.firebase && CFG.firebase.apiKey && CFG.firebase.projectId);
@@ -12,9 +12,15 @@ export const DOMAIN = (CFG.loginDomain || 'snbp.staff').toLowerCase();
 
 /* ---------- state shared by all modules ---------- */
 export const S = {
-  uid: null, me: null, profile: null, staff: [], days: {}, settings: null, notices: [], leaves: [],
-  view: 'home', mineLoaded: false, unsub: []
+  uid: null, me: null, profile: null, staff: [], days: {}, settings: null, notices: [], leaves: [], classes: [],
+  view: 'home', mineLoaded: false, unsub: [], cid: null, college: null, colleges: [], isSuper: false
 };
+// Every college's data lives under colleges/{cid}/…
+export const C = (...p) => collection(db, 'colleges', S.cid, ...p);
+export const D = (...p) => doc(db, 'colleges', S.cid, ...p);
+export const loginKey = (cid, emp) => `${cid}~${emp}`;
+export const slug = s => String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+export const virtual = () => !!(S.me && S.me.virtual);
 
 /* ---------- hierarchy ---------- */
 export const LEVELS = [
@@ -29,6 +35,8 @@ export const lvlOf = s => (s && (s.level || (s.admin ? 'admin' : 'faculty'))) ||
 export const lvlName = s => (LEVELS.find(l => l.k === lvlOf(s)) || {}).n || '';
 export const lvlShort = s => (LEVELS.find(l => l.k === lvlOf(s)) || {}).short || '';
 export const isManager = s => ['admin', 'subadmin'].includes(lvlOf(s));
+export const isTeacher = s => ['admin', 'subadmin', 'principal', 'hod', 'faculty'].includes(lvlOf(s));
+export const isLead = s => ['admin', 'subadmin', 'principal', 'hod'].includes(lvlOf(s));
 export const isApprover = s => ['admin', 'subadmin', 'principal'].includes(lvlOf(s));
 export const isHod = s => lvlOf(s) === 'hod';
 export const canNotice = s => isApprover(s) || isHod(s);
@@ -49,7 +57,14 @@ export const DEFAULT_SETTINGS = {
   closeHour: CFG.closeHour ?? 21,
   reminderHour: 19,
   holidays: [],
-  appUrl: ''
+  appUrl: '',
+  examTypes: [
+    { code: 'IA1', name: 'Internal test 1', max: 20 }, { code: 'IA2', name: 'Internal test 2', max: 20 },
+    { code: 'MID', name: 'Mid-semester', max: 30 }, { code: 'END', name: 'End-semester', max: 70 }, { code: 'PR', name: 'Practical / oral', max: 50 }
+  ],
+  programs: ['BBA', 'BCA', 'B.Com', 'MBA', 'MCA'],
+  academicYear: (() => { const d = new Date(), y = d.getMonth() >= 5 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String(y + 1).slice(2)}`; })(),
+  attendanceTarget: 75
 };
 export const setting = k => (S.settings && S.settings[k] !== undefined ? S.settings[k] : DEFAULT_SETTINGS[k]);
 
@@ -95,7 +110,8 @@ export const toEmp = id => { id = String(id || '').trim().toLowerCase(); return 
 export const pseudoEmail = emp => `${emp}@${DOMAIN}`;
 export const realEmail = s => s && s.email && !String(s.email).endsWith('@' + DOMAIN) ? s.email : '';
 export const genPw = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'; const r = crypto.getRandomValues(new Uint32Array(10)); return Array.from(r, x => a[x % a.length]).join(''); };
-export const appUrl = () => setting('appUrl') || new URL('app.html', location.href).href.replace(/[?#].*$/, '');
+export const baseUrl = () => new URL('app.html', location.href).href.replace(/[?#].*$/, '');
+export const appUrl = (cid = S.cid) => (setting('appUrl') || baseUrl()).replace(/[?#].*$/, '') + (cid ? '?c=' + encodeURIComponent(cid) : '');
 
 export const errMsg = e => ({
   'auth/invalid-credential': 'Wrong login or password.', 'auth/wrong-password': 'Wrong password.', 'auth/user-not-found': 'No account with that login.',

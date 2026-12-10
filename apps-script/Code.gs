@@ -21,8 +21,8 @@ const REQUIRED = [['phone', 'Mobile number'], ['dob', 'Date of birth'], ['gender
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('tick').timeBased().everyMinutes(5).create();
-  const s = settings_();
-  Logger.log('Connected to Firestore. Institute: ' + s.orgName + '. Mailer runs every 5 minutes; reminders at ' + s.reminderHour + ':00.');
+  const cs = list_('colleges'), s = settings_(cs.length ? cs[0]._id : '');
+  Logger.log('Connected to Firestore. ' + cs.length + ' college(s). First: ' + s.orgName + '. Mailer runs every 5 minutes; reminders at ' + s.reminderHour + ':00.');
 }
 function sendTestEmail() { MailApp.sendEmail(Session.getActiveUser().getEmail(), 'SNBP ERP mailer is working', 'This is a test from the SNBP ERP mailer.'); }
 function sendRemindersNow() { reminders_(true); }
@@ -51,10 +51,13 @@ function obj_(f) { const o = {}; for (const k in f) o[k] = val_(f[k]); return o;
 function list_(col) { const out = []; let tok = ''; do { const r = api_('get', '/' + col + '?pageSize=300' + (tok ? '&pageToken=' + encodeURIComponent(tok) : '')); ((r && r.documents) || []).forEach(d => { const o = obj_(d.fields || {}); o._id = d.name.split('/').pop(); out.push(o); }); tok = r && r.nextPageToken; } while (tok); return out; }
 function get_(path) { const r = api_('get', '/' + path); return r ? obj_(r.fields || {}) : null; }
 function del_(path) { api_('delete', '/' + path); }
-function settings_() {
-  const s = get_('settings/main') || {};
-  return { orgName: s.orgName || 'SNBP', appUrl: s.appUrl || 'https://snbpwakadcampus.github.io/DailyTask/app.html', reminderHour: Number(s.reminderHour || 19), holidays: s.holidays || [], leaveTypes: s.leaveTypes || [] };
+const APP_URL = 'https://snbpwakadcampus.github.io/DailyTask/app.html';
+// Settings of one college (multi-college) — or of the original single-college layout when cid is empty.
+function settings_(cid) {
+  const s = get_(cid ? 'colleges/' + cid + '/settings/main' : 'settings/main') || {}, c = cid ? (get_('colleges/' + cid) || {}) : {};
+  return { cid: cid || '', orgName: s.orgName || c.short || c.name || 'SNBP', collegeName: c.name || s.orgName || 'SNBP', appUrl: (s.appUrl || APP_URL).split('?')[0] + (cid ? '?c=' + encodeURIComponent(cid) : ''), reminderHour: Number(s.reminderHour || 19), holidays: s.holidays || [], leaveTypes: s.leaveTypes || [], active: c.active !== false };
 }
+const base_ = cid => cid ? 'colleges/' + cid + '/' : '';
 
 /* ---------- emails ---------- */
 function realEmail_(st) { const e = (st && (st.email || st.authEmail)) || ''; return e && e.indexOf('@' + LOGIN_DOMAIN) < 0 ? e : ''; }
@@ -72,18 +75,22 @@ function typeName_(S, code) { const t = S.leaveTypes.filter(x => x.code === code
 
 function outbox_() {
   const items = list_('outbox'); if (!items.length) return;
-  const S = settings_();
+  const cache = {};
   items.slice(0, 40).forEach(m => {
     try {
-      const st = get_('staff/' + m.toUid), to = realEmail_(st), d = m.data || {};
+      const S = cache[m.cid || ''] || (cache[m.cid || ''] = settings_(m.cid || ''));
+      const st = get_(base_(m.cid) + 'staff/' + m.toUid), to = realEmail_(st), d = m.data || {};
       if (to && MailApp.getRemainingDailyQuota() > 0) {
         if (m.kind === 'welcome') send_(to, 'Your ' + S.orgName + ' ERP login', shell_(S, 'Welcome, ' + (d.name || st.name).split(' ')[0] + '!',
-          '<p>Your staff account is ready.</p><table style="font-size:15px;border-collapse:collapse"><tr><td style="padding:4px 12px 4px 0;color:#6b5d58">Login</td><td><b>' + esc_(d.empId) + '</b> or <b>' + esc_(to) + '</b></td></tr>'
+          '<p>Your ' + (d.role ? '<b>' + esc_(d.role) + '</b> ' : 'staff ') + 'account for <b>' + esc_(d.college || S.collegeName) + '</b> is ready.</p><table style="font-size:15px;border-collapse:collapse"><tr><td style="padding:4px 12px 4px 0;color:#6b5d58">Login</td><td><b>' + esc_(d.empId) + '</b> or <b>' + esc_(to) + '</b></td></tr>'
           + '<tr><td style="padding:4px 12px 4px 0;color:#6b5d58">One-time password</td><td><b style="font-size:18px;letter-spacing:1px">' + esc_(d.tempPw) + '</b></td></tr></table>'
           + '<p>When you sign in for the first time you will set your own password and fill in your profile. After that, file your <b>daily activity</b> every evening — it takes two minutes.</p>'), S);
         else if (m.kind === 'leave_request') send_(to, 'Leave request: ' + d.name + ' (' + d.days + ' day' + (d.days == 1 ? '' : 's') + ')', shell_(S, 'Leave request waiting for you',
           '<p><b>' + esc_(d.name) + '</b> applied for <b>' + esc_(typeName_(S, d.type)) + '</b>: ' + fmtD_(d.from) + (d.to !== d.from ? ' – ' + fmtD_(d.to) : '') + ' (' + d.days + ' day' + (d.days == 1 ? '' : 's') + ').</p>'
           + (d.via ? '<p>Recommended by ' + esc_(d.via) + '.</p>' : '') + '<p style="color:#6b5d58">Reason: ' + esc_(d.reason) + '</p><p>Open <b>Leave → Approvals</b> to approve or reject.</p>'), S);
+        else if (m.kind === 'appraisal') send_(to, d.final ? 'Your appraisal for ' + d.ay + ' is final' : 'Appraisal to review: ' + d.name, shell_(S, d.final ? 'Your appraisal is finalised' : 'An appraisal is waiting for your review',
+          d.final ? '<p>Your performance appraisal for <b>' + esc_(d.ay) + '</b> has been finalised: <b>' + esc_(d.score) + '/5 · ' + esc_(d.grade) + '</b>.</p><p>Open <b>Performance appraisal</b> to read the remarks.</p>'
+                  : '<p><b>' + esc_(d.name) + '</b> submitted their self-appraisal for <b>' + esc_(d.ay) + '</b>.</p><p>Open <b>Performance appraisal → To review</b> to rate it.</p>'), S);
         else if (m.kind === 'leave_decision') send_(to, 'Your leave request: ' + ({ approved: 'approved', rejected: 'not approved', pending_principal: 'recommended by HOD' }[d.status] || d.status), shell_(S,
           d.status === 'approved' ? 'Leave approved ✓' : d.status === 'rejected' ? 'Leave not approved' : 'Leave recommended — now with the Principal',
           '<p>Your <b>' + esc_(typeName_(S, d.type)) + '</b> for ' + fmtD_(d.from) + (d.to !== d.from ? ' – ' + fmtD_(d.to) : '') + ' was ' + ({ approved: 'approved', rejected: 'not approved', pending_principal: 'recommended and sent to the Principal' }[d.status] || d.status) + ' by ' + esc_(d.by) + '.</p>'
@@ -96,24 +103,31 @@ function outbox_() {
 
 /* ---------- evening reminders ---------- */
 function reminders_(force) {
-  const S = settings_(), now = new Date();
+  let cids = [];
+  try { cids = list_('colleges').filter(c => c.active !== false).map(c => c._id); } catch (e) {}
+  if (!cids.length) cids = [''];
+  cids.forEach(cid => { try { remindCollege_(cid, force); } catch (e) { Logger.log('reminders ' + cid + ': ' + e); } });
+}
+function remindCollege_(cid, force) {
+  const S = settings_(cid), now = new Date(), B = base_(cid);
   const today = Utilities.formatDate(now, TZ, 'yyyy-MM-dd'), hour = Number(Utilities.formatDate(now, TZ, 'H'));
   const props = PropertiesService.getScriptProperties();
-  if (!force && (hour < S.reminderHour || props.getProperty('remindedOn') === today)) return;
-  if (!force) props.setProperty('remindedOn', today);
+  const pk = 'remindedOn_' + (cid || 'main');
+  if (!force && (hour < S.reminderHour || props.getProperty(pk) === today)) return;
+  if (!force) props.setProperty(pk, today);
   const isOff = d => new Date(d + 'T12:00:00+05:30').getDay() === 0 || S.holidays.indexOf(d) >= 0;
   if (isOff(today) && !force) return;
   // last 7 working days including today
   const work = []; let t = new Date(today + 'T12:00:00+05:30');
   while (work.length < 7) { const d = Utilities.formatDate(t, TZ, 'yyyy-MM-dd'); if (!isOff(d)) work.push(d); t = new Date(t.getTime() - 864e5); }
-  const days = {}; work.forEach(d => { days[d] = get_('days/' + d) || {}; });
-  const staff = list_('staff').filter(s => s.active && realEmail_(s));
+  const days = {}; work.forEach(d => { days[d] = get_(B + 'days/' + d) || {}; });
+  const staff = list_(B + 'staff').filter(s => s.active && realEmail_(s));
   let sent = 0;
   staff.forEach(s => {
     if (MailApp.getRemainingDailyQuota() < 5) return;
     const created = s.createdAt ? Utilities.formatDate(new Date(Number(s.createdAt)), TZ, 'yyyy-MM-dd') : '';
     const missing = work.filter(d => !days[d][s.emp] && (!created || d >= created));
-    const prof = get_('profiles/' + s._id) || {}, missProf = REQUIRED.filter(f => !prof[f[0]] || String(prof[f[0]]).trim() === '').map(f => f[1]);
+    const prof = get_(B + 'profiles/' + s._id) || {}, missProf = REQUIRED.filter(f => !prof[f[0]] || String(prof[f[0]]).trim() === '').map(f => f[1]);
     if (missing.indexOf(today) < 0 && !(missProf.length && new Date().getDay() === 1)) return; // filed today: only a Monday nudge for profile gaps
     if (!missing.length && !missProf.length) return;
     const first = (s.name || '').split(' ')[0];
@@ -124,5 +138,5 @@ function reminders_(force) {
     send_(realEmail_(s), missing.indexOf(today) >= 0 ? 'Reminder: file today\'s activity' : 'Reminder: a few details are missing', shell_(S, 'Hi ' + first + ', a quick reminder', inner + '<p>It takes two minutes in the ERP.</p>'), S);
     sent++;
   });
-  Logger.log('Reminders sent: ' + sent);
+  Logger.log((cid || 'main') + ': reminders sent ' + sent);
 }

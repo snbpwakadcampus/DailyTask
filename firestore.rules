@@ -1,138 +1,161 @@
 rules_version = '2';
 
-// SNBP ERP — Firestore security rules (v3, phase 1: Staff & HR core)
+// SNBP ERP — Firestore security rules (v4: multi-college platform)
 // Paste this whole file into Firebase console → Firestore Database → Rules → Publish.
 //
-// Hierarchy (staff.level): admin > subadmin > principal > hod > faculty | staff
-//   • admin / subadmin ("managers"): open, edit and close accounts, settings, all data.
-//   • principal: sees everyone, approves leave, posts notices to all.
-//   • hod: sees own department, recommends leave for own department, posts department notices.
-//   • faculty / staff: own profile, daily activity, leave requests.
-// Public (no login): team board reads days/*, roster/*, settings/main.
+// Platform: supers/{uid} = main (super) admins. They create colleges and can manage any college.
+// Each college's data lives under colleges/{cid}/… and is visible only to that college's staff.
+// College hierarchy (staff.level): admin > subadmin > principal > hod > faculty | staff
+// Public (no login): college list, team board (roster, days), college settings.
 // The Google Apps Script mailer runs as the project owner, so it is not limited by these rules.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
-    function staffPath(uid) { return /databases/$(database)/documents/staff/$(uid); }
-    function me() { return get(staffPath(request.auth.uid)).data; }
-    function isStaff() { return signedIn() && exists(staffPath(request.auth.uid)) && me().active == true; }
-    function lvl() { return me().get('level', me().get('admin', false) == true ? 'admin' : 'faculty'); }
-    function isManager() { return isStaff() && lvl() in ['admin', 'subadmin']; }
-    function isApprover() { return isStaff() && lvl() in ['admin', 'subadmin', 'principal']; }
-    function isHod() { return isStaff() && lvl() == 'hod'; }
-    function setupPath() { return /databases/$(database)/documents/meta/setup; }
-    function bootstrapping(uid) {
-      return signedIn() && request.auth.uid == uid && !exists(setupPath()) && existsAfter(setupPath());
-    }
+    function root() { return /databases/$(database)/documents; }
+    function isSuper() { return signedIn() && exists(/databases/$(database)/documents/supers/$(request.auth.uid)); }
+    function sp(cid, uid) { return /databases/$(database)/documents/colleges/$(cid)/staff/$(uid); }
+    function me(cid) { return get(sp(cid, request.auth.uid)).data; }
+    function member(cid) { return signedIn() && exists(sp(cid, request.auth.uid)) && me(cid).active == true; }
+    function isStaff(cid) { return isSuper() || member(cid); }
+    function lvl(cid) { return me(cid).get('level', 'faculty'); }
+    function isManager(cid) { return isSuper() || (member(cid) && lvl(cid) in ['admin', 'subadmin']); }
+    function isApprover(cid) { return isSuper() || (member(cid) && lvl(cid) in ['admin', 'subadmin', 'principal']); }
+    function isHod(cid) { return member(cid) && lvl(cid) == 'hod'; }
+    function isTeacher(cid) { return isSuper() || (member(cid) && lvl(cid) in ['admin', 'subadmin', 'principal', 'hod', 'faculty']); }
+    function academicLead(cid) { return isApprover(cid) || isHod(cid); }
     function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
-    // A sub-admin cannot create, promote to, or change an admin.
-    function adminSafe() {
-      return lvl() == 'admin'
-        || (request.resource.data.get('level', '') != 'admin'
-            && (resource == null || resource.data.get('level', resource.data.get('admin', false) == true ? 'admin' : '') != 'admin'));
+    function adminSafe(cid) {
+      return isSuper() || lvl(cid) == 'admin'
+        || (request.resource.data.get('level', '') != 'admin' && (resource == null || resource.data.get('level', '') != 'admin'));
     }
-    function validEntry(e, date) {
-      return e is map && e.date == date && e.emp == me().emp && e.tasks is list && e.tasks.size() <= 30;
+    function validEntry(cid, e, date) {
+      return e is map && e.date == date && e.emp == me(cid).emp && e.tasks is list && e.tasks.size() <= 30;
     }
 
-    match /meta/setup {
+    /* ---------- platform ---------- */
+    match /meta/platform {
       allow read: if true;
-      allow create: if signedIn() && !exists(setupPath())
-        && getAfter(staffPath(request.auth.uid)).data.level == 'admin';
+      allow create: if signedIn() && !exists(/databases/$(database)/documents/meta/platform)
+        && existsAfter(/databases/$(database)/documents/supers/$(request.auth.uid));
       allow update, delete: if false;
     }
-
-    match /settings/{id} {
-      allow read: if true;
-      allow write: if isManager();
+    match /meta/setup { allow read: if true; allow write: if false; }
+    match /supers/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isSuper());
+      // The first main admin: an admin of the original single-college version, or anyone on a brand-new install.
+      allow create: if isSuper() || (signedIn() && uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/meta/platform)
+        && existsAfter(/databases/$(database)/documents/meta/platform)
+        && (!exists(/databases/$(database)/documents/meta/setup)
+            || get(/databases/$(database)/documents/staff/$(uid)).data.get('level', get(/databases/$(database)/documents/staff/$(uid)).data.get('admin', false) == true ? 'admin' : '') == 'admin'));
+      allow delete: if isSuper() && uid != request.auth.uid;
+      allow update: if false;
     }
-
-    // Login lookup: Employee ID or email → the account's sign-in email. Single lookups only, no listing.
+    match /colleges/{cid} {
+      allow read: if true;
+      allow write: if isSuper();
+    }
+    // Which college an account belongs to.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isSuper()
+        || (resource.data.cid is string && isManager(resource.data.cid)));
+      allow create: if isSuper() || isManager(request.resource.data.cid);
+      allow update: if isSuper() || (isManager(resource.data.cid) && request.resource.data.cid == resource.data.cid);
+      allow delete: if isSuper();
+    }
+    // Login lookup: "<cid>~<employee id>" or an email → sign-in email. Single lookups only.
     match /logins/{key} {
       allow get: if true;
       allow list: if false;
-      allow create, update: if isManager()
-        || (signedIn() && request.resource.data.uid == request.auth.uid && !exists(setupPath()));
-      allow delete: if isManager();
+      allow create: if isSuper() || isManager(request.resource.data.cid);
+      allow update: if isSuper() || (isManager(resource.data.cid) && request.resource.data.cid == resource.data.cid);
+      allow delete: if isSuper() || isManager(resource.data.cid);
     }
-
-    // Account records: level, department, designation, work email. Staff can read (directory).
-    match /staff/{uid} {
-      allow read: if isStaff() || (signedIn() && request.auth.uid == uid);
-      allow create: if (isManager() && adminSafe())
-        || (bootstrapping(uid) && request.resource.data.level == 'admin' && request.resource.data.active == true);
-      allow update: if (isManager() && adminSafe())
-        || (signedIn() && request.auth.uid == uid && resource.data.active == true
-            && onlyKeys(['mustChange', 'profilePct', 'phone', 'profileAt']));
-      allow delete: if false;
-    }
-
-    // Personal profile details (private): self, managers, principal, own HOD.
-    match /profiles/{uid} {
-      allow read: if (signedIn() && request.auth.uid == uid) || isApprover()
-        || (isHod() && get(staffPath(uid)).data.dept == me().dept);
-      allow write: if (signedIn() && request.auth.uid == uid && exists(staffPath(uid))) || isManager();
-    }
-
-    // Public names for the team board.
-    match /roster/{uid} {
-      allow read: if true;
-      allow create: if isManager() || bootstrapping(uid);
-      allow update, delete: if isManager();
-    }
-
-    // Daily activity: one document per day, one field per employee.
-    match /days/{date} {
-      allow read: if true;
-      allow create: if isManager() || (isStaff()
-        && request.resource.data.keys().hasOnly([me().emp])
-        && validEntry(request.resource.data[me().emp], date));
-      allow update: if isManager()
-        || (isStaff()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([me().emp])
-            && (!(me().emp in request.resource.data) || validEntry(request.resource.data[me().emp], date)));
-      allow delete: if isManager();
-    }
-
-    // Leave: employee → HOD (recommend) → Principal (approve); HOD → Principal; Principal/Sub-admin → Admin.
-    match /leaves/{id} {
-      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isApprover()
-        || (isHod() && resource.data.dept == me().dept));
-      allow create: if isStaff()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.dept == me().get('dept', '')
-        && request.resource.data.status in ['pending_hod', 'pending_principal', 'pending_admin'];
-      allow update: if isStaff() && (
-        (resource.data.uid == request.auth.uid
-          && resource.data.status in ['pending_hod', 'pending_principal', 'pending_admin']
-          && request.resource.data.status == 'cancelled'
-          && onlyKeys(['status', 'history', 'updatedAt']))
-        || (isApprover() && onlyKeys(['status', 'history', 'updatedAt']))
-        || (isHod() && resource.data.dept == me().dept && resource.data.status == 'pending_hod'
-          && resource.data.uid != request.auth.uid && onlyKeys(['status', 'history', 'updatedAt'])));
-      allow delete: if false;
-    }
-
-    match /notices/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff() && request.resource.data.by == request.auth.uid && (isApprover()
-        || (isHod() && request.resource.data.audience == 'dept:' + me().get('dept', '')));
-      allow update, delete: if isManager() || (isStaff() && resource.data.by == request.auth.uid);
-    }
-
-    // Email queue read by the Apps Script mailer. Messages name a person by uid, never a free address.
     match /outbox/{id} {
-      allow create: if (isManager() && request.resource.data.kind == 'welcome')
-        || (isStaff() && request.resource.data.kind in ['leave_request', 'leave_decision']);
+      allow create: if signedIn() && request.resource.data.cid is string && (isSuper()
+        || (isManager(request.resource.data.cid) && request.resource.data.kind == 'welcome')
+        || (member(request.resource.data.cid) && request.resource.data.kind in ['leave_request', 'leave_decision', 'appraisal']));
       allow read, update, delete: if false;
     }
+    // Data from the original single-college version: readable by main admins for the one-time move.
+    match /staff/{id} { allow read: if isSuper() || (signedIn() && request.auth.uid == id); allow write: if false; }
+    match /profiles/{id} { allow read: if isSuper(); allow write: if false; }
+    match /roster/{id} { allow read: if isSuper(); allow write: if false; }
+    match /days/{id} { allow read: if isSuper(); allow write: if false; }
+    match /leaves/{id} { allow read: if isSuper(); allow write: if false; }
+    match /notices/{id} { allow read: if isSuper(); allow write: if false; }
+    match /settings/{id} { allow read: if true; allow write: if false; }
+    match /entries/{id} { allow read: if isSuper(); allow write: if false; }
 
-    // Entries saved by the very first version (read so an admin's browser can migrate them).
-    match /entries/{id} {
-      allow read: if isStaff();
-      allow write: if false;
+    /* ---------- one college ---------- */
+    match /colleges/{cid} {
+      match /settings/{id} { allow read: if true; allow write: if isManager(cid); }
+      match /roster/{uid} { allow read: if true; allow write: if isManager(cid); }
+
+      match /staff/{uid} {
+        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+        allow create: if isManager(cid) && adminSafe(cid);
+        allow update: if (isManager(cid) && adminSafe(cid))
+          || (signedIn() && request.auth.uid == uid && resource.data.active == true
+              && onlyKeys(['mustChange', 'profilePct', 'phone', 'profileAt']));
+        allow delete: if false;
+      }
+      match /profiles/{uid} {
+        allow read: if (signedIn() && request.auth.uid == uid) || isApprover(cid)
+          || (isHod(cid) && get(sp(cid, uid)).data.dept == me(cid).dept);
+        allow write: if (signedIn() && request.auth.uid == uid && member(cid)) || isManager(cid);
+      }
+      match /days/{date} {
+        allow read: if true;
+        allow create: if isManager(cid) || (member(cid)
+          && request.resource.data.keys().hasOnly([me(cid).emp])
+          && validEntry(cid, request.resource.data[me(cid).emp], date));
+        allow update: if isManager(cid) || (member(cid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([me(cid).emp])
+          && (!(me(cid).emp in request.resource.data) || validEntry(cid, request.resource.data[me(cid).emp], date)));
+        allow delete: if isManager(cid);
+      }
+      match /leaves/{id} {
+        allow read: if signedIn() && (resource.data.uid == request.auth.uid || isApprover(cid)
+          || (isHod(cid) && resource.data.dept == me(cid).dept));
+        allow create: if member(cid) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.dept == me(cid).get('dept', '')
+          && request.resource.data.status in ['pending_hod', 'pending_principal', 'pending_admin'];
+        allow update: if isStaff(cid) && (
+          (resource.data.uid == request.auth.uid && resource.data.status in ['pending_hod', 'pending_principal', 'pending_admin']
+            && request.resource.data.status == 'cancelled' && onlyKeys(['status', 'history', 'updatedAt']))
+          || (isApprover(cid) && onlyKeys(['status', 'history', 'updatedAt']))
+          || (isHod(cid) && resource.data.dept == me(cid).dept && resource.data.status == 'pending_hod'
+            && resource.data.uid != request.auth.uid && onlyKeys(['status', 'history', 'updatedAt'])));
+        allow delete: if false;
+      }
+      match /notices/{id} {
+        allow read: if isStaff(cid);
+        allow create: if isStaff(cid) && request.resource.data.by == request.auth.uid
+          && (isApprover(cid) || (isHod(cid) && request.resource.data.audience == 'dept:' + me(cid).get('dept', '')));
+        allow update, delete: if isManager(cid) || (isStaff(cid) && resource.data.by == request.auth.uid);
+      }
+
+      // Academics
+      match /classes/{id} { allow read: if isStaff(cid); allow write: if academicLead(cid); }
+      match /students/{id} { allow read: if isStaff(cid); allow create, update: if academicLead(cid); allow delete: if isManager(cid); }
+      match /attendance/{id} { allow read: if isStaff(cid); allow create, update: if isTeacher(cid); allow delete: if isManager(cid); }
+      match /exams/{id} { allow read: if isStaff(cid); allow create, update: if isTeacher(cid); allow delete: if isManager(cid); }
+
+      // Staff performance appraisal: staff fill their part, HOD reviews, Principal finalises.
+      match /appraisals/{id} {
+        allow read: if signedIn() && (resource.data.uid == request.auth.uid || isApprover(cid)
+          || (isHod(cid) && resource.data.dept == me(cid).dept));
+        allow create: if member(cid) && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'draft';
+        allow update: if (member(cid) && resource.data.uid == request.auth.uid && resource.data.status == 'draft'
+              && request.resource.data.status in ['draft', 'submitted'] && request.resource.data.uid == resource.data.uid)
+          || (isHod(cid) && resource.data.dept == me(cid).dept && resource.data.uid != request.auth.uid
+              && resource.data.status == 'submitted' && request.resource.data.status in ['submitted', 'reviewed'])
+          || isApprover(cid);
+        allow delete: if isManager(cid);
+      }
     }
   }
 }

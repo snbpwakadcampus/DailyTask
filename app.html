@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SNBP ERP · Staff login</title>
-<meta name="description" content="SNBP ERP for staff: daily activity, leave, notices, directory and profile, with role-based access from Admin to Faculty.">
+<meta name="description" content="College ERP: staff, daily activity, leave, appraisal, students, attendance, marks and parent reports, for one or many colleges.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1a1817">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1817'/%3E%3Crect x='7' y='8' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3Crect x='14' y='8' width='5' height='5' rx='1' fill='%230d7680'/%3E%3Crect x='21' y='8' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3Crect x='7' y='15' width='5' height='5' rx='1' fill='%230d7680'/%3E%3Crect x='14' y='15' width='5' height='5' rx='1' fill='%23990f3d'/%3E%3Crect x='7' y='22' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3C/svg%3E">
@@ -19,26 +19,29 @@
 <section id="g-config" class="gate" hidden><div class="gcard"><h1>Almost ready</h1><p class="mut">No database is connected yet. See the README in the GitHub repository for the one-time Firebase setup.</p></div></section>
 
 <section id="g-setup" class="gate" hidden><div class="gcard">
-  <div class="gbrand"><span class="logo"></span><span class="orgName">SNBP</span> ERP</div>
-  <h1>Create the first admin</h1><p class="mut sm">Shown only once. This account can open accounts for everyone else.</p>
+  <div class="gbrand"><span class="logo"></span><span class="bname"><span class="orgName">SNBP</span> ERP</span></div>
+  <h1>Set up your ERP</h1><p class="mut sm">Shown only once. You become the main admin, and this creates your first college.</p>
   <form id="setupForm" class="fgrid one" style="margin-top:16px">
-    <div><label for="suName">Full name</label><input id="suName" required maxlength="80" autocomplete="name"></div>
+    <div><label for="suCollege">College name</label><input id="suCollege" required maxlength="100" placeholder="e.g. SNBP Wakad Campus"></div>
+    <div><label for="suShort">Short name</label><input id="suShort" maxlength="30" placeholder="e.g. SNBP Wakad"></div>
+    <div><label for="suCode">College code</label><input id="suCode" maxlength="40" placeholder="e.g. snbp-wakad"></div>
+    <div><label for="suCity">City</label><input id="suCity" maxlength="40"></div>
+    <div><label for="suName">Your full name</label><input id="suName" required maxlength="80" autocomplete="name"></div>
     <div><label for="suId">Employee ID</label><input id="suId" required maxlength="40" placeholder="e.g. ADMIN01"></div>
     <div><label for="suEmail">Email</label><input id="suEmail" type="email" required autocomplete="email"></div>
-    <div><label for="suRole">Designation</label><input id="suRole" maxlength="80" placeholder="e.g. Campus Director"></div>
-    <div><label for="suDept">Department</label><input id="suDept" maxlength="80" value="Administration"></div>
     <div><label for="suPw">Password (8+ characters)</label><input id="suPw" type="password" required minlength="8" autocomplete="new-password"></div>
-    <button class="pri big">Create admin and sign in</button><p class="err" id="suErr"></p>
+    <button class="pri big">Create and sign in</button><p class="err" id="suErr"></p>
   </form></div></section>
 
 <section id="g-login" class="gate" hidden>
-  <div class="gside"><div class="gbrand light"><span class="logo"></span><span class="orgName">SNBP</span> ERP</div>
-    <h2>Everything for the institute, in one place.</h2>
-    <ul class="glist"><li>Daily activity in two minutes</li><li>Leave with HOD → Principal approval</li><li>Notices, directory and your profile</li></ul>
+  <div class="gside"><div class="gbrand light"><span class="logo"></span><span class="bname"><span class="orgName">SNBP</span> ERP</span></div>
+    <h2>Your whole institute, beautifully in one place.</h2>
+    <ul class="glist"><li>Daily activity, leave and appraisal</li><li>Students, attendance and marks</li><li>Parent report cards in one click</li><li>One platform for all your colleges</li></ul>
     <a class="ghost" href="./">View the public team board →</a></div>
   <div class="gcard">
-    <h1>Sign in</h1><p class="mut sm">Use your email or Employee ID.</p>
+    <h1 id="liTitle">Sign in</h1><p class="mut sm">Use your email or Employee ID.</p>
     <form id="loginForm" class="fgrid one" style="margin-top:16px">
+      <div id="liCollegeWrap" hidden><label for="liCollege">College</label><select id="liCollege"></select></div>
       <div><label for="liId">Email or Employee ID</label><input id="liId" required autocomplete="username" autocapitalize="none" spellcheck="false"></div>
       <div><label for="liPw">Password</label><input id="liPw" type="password" required autocomplete="current-password"></div>
       <button class="pri big">Sign in</button><p class="err" id="liErr"></p>
@@ -46,7 +49,19 @@
     <button class="link" id="forgot" type="button">Forgot password?</button>
   </div></section>
 
-<section id="g-closed" class="gate" hidden><div class="gcard"><h1>Account not active</h1><p class="mut">The login <b id="closedWho"></b> has no active account. Ask your admin to open or reactivate it.</p><button class="outBtn">Sign out</button></div></section>
+<section id="g-closed" class="gate" hidden><div class="gcard"><h1>Account not active</h1><p class="mut"><b id="closedWho"></b></p><p id="closedWhy" class="mut"></p><button class="outBtn">Sign out</button></div></section>
+
+<section id="g-upgrade" class="gate" hidden><div class="gcard wide">
+  <div class="gbrand"><span class="logo"></span>ERP upgrade</div>
+  <h1>Welcome to the multi-college ERP</h1>
+  <p class="mut">The ERP can now run many colleges from one place, with you as the <b>main admin</b>. Your current staff, daily activity, leave and notices will move into your first college. This takes a few seconds and happens once.</p>
+  <form id="upForm" class="fgrid" style="margin-top:16px">
+    <div><label for="upName">College name</label><input id="upName" required maxlength="100"></div>
+    <div><label for="upShort">Short name</label><input id="upShort" required maxlength="30"></div>
+    <div><label for="upCode">College code (used in links)</label><input id="upCode" required maxlength="40"></div>
+    <div><label for="upCity">City</label><input id="upCity" maxlength="40" value="Pune"></div>
+    <div class="save wide"><button class="pri big">Upgrade now</button><span class="sm" id="upMsg"></span></div>
+  </form><button class="link outBtn" type="button">Sign out</button></div></section>
 
 <section id="g-password" class="gate" hidden><div class="gcard">
   <div class="steps"><span class="on">1 · Password</span><span>2 · Profile</span><span>3 · Start</span></div>
@@ -68,14 +83,15 @@
 <!-- ===== ERP shell ===== -->
 <div id="shell" hidden>
   <aside class="side">
-    <div class="gbrand light"><span class="logo"></span><span class="orgName">SNBP</span> ERP</div>
+    <div class="gbrand light"><span class="logo"></span><span class="bname"><span class="orgName">SNBP</span> ERP</span></div>
+    <select id="collegeSw" class="csw" aria-label="Switch college" hidden></select>
     <div class="me"><span id="meAv"></span><div><b id="meName"></b><span id="meRole"></span></div></div>
     <nav id="nav" aria-label="Modules"></nav>
     <div class="soonbox"><span>Coming next</span><ul id="soon"></ul></div>
-    <div class="sidefoot"><a href="./">Public team board ↗</a><button class="outBtn">Sign out</button></div>
+    <div class="sidefoot"><a href="./" id="boardLink">Public team board ↗</a><button class="outBtn">Sign out</button></div>
   </aside>
   <div class="mainw">
-    <header class="topbar"><span id="clk"></span><span class="sm mut"><span class="orgName">SNBP</span> ERP</span></header>
+    <header class="topbar"><span id="clk"></span><span class="sm mut"><span class="bname"><span class="orgName">SNBP</span> ERP</span></span></header>
     <main id="view" class="view" tabindex="-1"></main>
   </div>
 </div>

@@ -1,7 +1,7 @@
 // People & accounts — managers open, edit, promote and close accounts. New staff get a welcome email with a one-time password.
 import { doc, writeBatch, collection, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { db, auth, S, esc, LEVELS, lvlOf, lvlName, lvlShort, isManager, setting, av, showId, toEmp, genPw, createLogin, toast, errMsg, fmt, appUrl, DOMAIN, pseudoEmail, realEmail } from '../core.js';
+import { C, D, loginKey, db, auth, S, esc, LEVELS, lvlOf, lvlName, lvlShort, isManager, setting, av, showId, toEmp, genPw, createLogin, toast, errMsg, fmt, appUrl, DOMAIN, pseudoEmail, realEmail } from '../core.js';
 import { pubOf } from '../data.js';
 
 let panel = '', credsHtml = '', F = { q: '', show: 'active' };
@@ -78,8 +78,8 @@ document.addEventListener('click', async e => {
   try {
     if (b.dataset.close || b.dataset.open) {
       const on = !!b.dataset.open, bt = writeBatch(db);
-      bt.update(doc(db, 'staff', id), on ? { active: true } : { active: false, closedAt: Date.now() });
-      bt.set(doc(db, 'roster', id), pubOf({ ...s, active: on })); await bt.commit(); toast(on ? 'Account reactivated.' : 'Account closed. Their history is kept.');
+      bt.update(D('staff', id), on ? { active: true } : { active: false, closedAt: Date.now() });
+      bt.set(D('roster', id), pubOf({ ...s, active: on })); await bt.commit(); toast(on ? 'Account reactivated.' : 'Account closed. Their history is kept.');
     } else if (!isLegacy(s)) {
       await sendPasswordResetEmail(auth, authEmailOf(s)); toast('Password link emailed to ' + authEmailOf(s));
     } else await moveToEmail(s);
@@ -92,11 +92,11 @@ async function moveToEmail(s) {
   const pw = genPw(), uid = await createLogin(email, pw);
   const { id, ...rest } = s, rec = { ...rest, email, authEmail: email, legacy: false, mustChange: true, active: true, replaces: id, createdAt: Date.now(), createdBy: S.uid };
   const bt = writeBatch(db);
-  bt.set(doc(db, 'staff', uid), rec); bt.update(doc(db, 'staff', id), { active: false, replacedBy: uid });
-  bt.set(doc(db, 'roster', uid), pubOf(rec)); bt.set(doc(db, 'roster', id), pubOf({ ...s, active: false }));
-  bt.set(doc(db, 'logins', s.emp), { email, uid }); bt.set(doc(db, 'logins', email), { email, uid });
-  try { const p = await getDoc(doc(db, 'profiles', id)); if (p.exists()) bt.set(doc(db, 'profiles', uid), p.data()); } catch (_) {}
-  bt.set(doc(collection(db, 'outbox')), { kind: 'welcome', toUid: uid, data: { tempPw: pw, loginUrl: appUrl(), empId: showId(s), email, name: s.name }, at: Date.now() });
+  bt.set(D('staff', uid), rec); bt.update(D('staff', id), { active: false, replacedBy: uid });
+  bt.set(D('roster', uid), pubOf(rec)); bt.set(D('roster', id), pubOf({ ...s, active: false }));
+  bt.set(doc(db, 'logins', loginKey(S.cid, s.emp)), { email, uid, cid: S.cid }); bt.set(doc(db, 'logins', email), { email, uid, cid: S.cid }); bt.set(doc(db, 'users', uid), { cid: S.cid });
+  try { const p = await getDoc(D('profiles', id)); if (p.exists()) bt.set(D('profiles', uid), p.data()); } catch (_) {}
+  bt.set(doc(collection(db, 'outbox')), { kind: 'welcome', toUid: uid, cid: S.cid, data: { tempPw: pw, loginUrl: appUrl(), empId: showId(s), email, name: s.name, college: setting('orgName') }, at: Date.now() });
   await bt.commit();
   credsHtml = credsBox(s.name, showId(s), email, pw); panel = 'creds'; rr(); window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -113,9 +113,9 @@ document.addEventListener('submit', async e => {
       const uid = await createLogin(email, pw);
       const rec = { name: name.slice(0, 80), emp, empId: empId.slice(0, 40), email, authEmail: email, level: g('aLevel').value, role: g('aRole').value.trim().slice(0, 80), dept: g('aDept').value, active: true, mustChange: true, createdAt: Date.now(), createdBy: S.uid };
       const bt = writeBatch(db);
-      bt.set(doc(db, 'staff', uid), rec); bt.set(doc(db, 'roster', uid), pubOf(rec));
-      bt.set(doc(db, 'logins', emp), { email, uid }); bt.set(doc(db, 'logins', email), { email, uid });
-      bt.set(doc(collection(db, 'outbox')), { kind: 'welcome', toUid: uid, data: { tempPw: pw, loginUrl: appUrl(), empId: rec.empId, email, name: rec.name }, at: Date.now() });
+      bt.set(D('staff', uid), rec); bt.set(D('roster', uid), pubOf(rec));
+      bt.set(doc(db, 'logins', loginKey(S.cid, emp)), { email, uid, cid: S.cid }); bt.set(doc(db, 'logins', email), { email, uid, cid: S.cid }); bt.set(doc(db, 'users', uid), { cid: S.cid });
+      bt.set(doc(collection(db, 'outbox')), { kind: 'welcome', toUid: uid, cid: S.cid, data: { tempPw: pw, loginUrl: appUrl(), empId: rec.empId, email, name: rec.name, college: setting('orgName') }, at: Date.now() });
       await bt.commit();
       credsHtml = credsBox(rec.name, rec.empId, email, pw); e.target.reset(); delete e.target.dataset.dirty; m.textContent = ''; panel = 'creds'; rr(); window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (x) { m.textContent = x?.code === 'auth/email-already-in-use' ? 'That email already has a login. Use a different email, or reactivate their old account.' : errMsg(x); }
@@ -128,8 +128,8 @@ document.addEventListener('submit', async e => {
     const newEmail = isLegacy(s) ? g('eEmail').value.trim().toLowerCase() : '';
     if (newEmail) { upd.email = newEmail; upd.legacy = true; }
     try {
-      const bt = writeBatch(db); bt.update(doc(db, 'staff', id), upd); bt.set(doc(db, 'roster', id), pubOf({ ...s, ...upd }));
-      if (newEmail) bt.set(doc(db, 'logins', newEmail), { email: pseudoEmail(s.emp), uid: id });
+      const bt = writeBatch(db); bt.update(D('staff', id), upd); bt.set(D('roster', id), pubOf({ ...s, ...upd }));
+      if (newEmail) bt.set(doc(db, 'logins', newEmail), { email: pseudoEmail(s.emp), uid: id, cid: S.cid });
       await bt.commit(); panel = ''; delete e.target.dataset.dirty; toast('Saved.'); rr();
     } catch (x) { m.textContent = errMsg(x); }
   }

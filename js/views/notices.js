@@ -1,6 +1,6 @@
 // Notices — circulars from the Principal, admins and HODs.
 import { collection, doc, addDoc, deleteDoc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { db, S, esc, today, fmt, lvlOf, isApprover, isHod, isManager, canNotice, av, toast, errMsg, byUid } from '../core.js';
+import { C, D, db, S, esc, today, fmt, lvlOf, isApprover, isHod, isManager, canNotice, av, toast, errMsg, byUid } from '../core.js';
 
 const AUD = a => a === 'all' ? 'Everyone' : a === 'teaching' ? 'Teaching staff' : a === 'nonteaching' ? 'Non-teaching staff' : 'Department: ' + String(a).slice(5);
 export function visibleNotices() {
@@ -32,14 +32,14 @@ document.addEventListener('submit', async e => {
   if (e.target.id !== 'ntForm') return; e.preventDefault();
   const g = id => document.getElementById(id);
   try {
-    await addDoc(collection(db, 'notices'), { title: g('ntTitle').value.trim().slice(0, 120), body: g('ntBody').value.trim().slice(0, 2000), audience: g('ntAud').value, expires: g('ntExp').value || '', pinned: g('ntPin').checked, by: S.uid, byName: S.me.name, at: Date.now() });
+    await addDoc(C('notices'), { title: g('ntTitle').value.trim().slice(0, 120), body: g('ntBody').value.trim().slice(0, 2000), audience: g('ntAud').value, expires: g('ntExp').value || '', pinned: g('ntPin').checked, by: S.uid, byName: S.me.name, at: Date.now() });
     e.target.reset(); toast('Notice posted.');
   } catch (x) { toast(errMsg(x), true); }
 });
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-pin],[data-delnote]'); if (!b || !e.target.closest('#view')) return;
   try {
-    if (b.dataset.pin) { const n = S.notices.find(x => x.id === b.dataset.pin); await updateDoc(doc(db, 'notices', n.id), { pinned: !n.pinned }); }
-    else { if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Tap to confirm'; setTimeout(() => { b.dataset.ok = ''; b.textContent = 'Delete'; }, 3500); return; } await deleteDoc(doc(db, 'notices', b.dataset.delnote)); toast('Notice deleted.'); }
+    if (b.dataset.pin) { const n = S.notices.find(x => x.id === b.dataset.pin); await updateDoc(D('notices', n.id), { pinned: !n.pinned }); }
+    else { if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Tap to confirm'; setTimeout(() => { b.dataset.ok = ''; b.textContent = 'Delete'; }, 3500); return; } await deleteDoc(D('notices', b.dataset.delnote)); toast('Notice deleted.'); }
   } catch (x) { toast(errMsg(x), true); }
 });
