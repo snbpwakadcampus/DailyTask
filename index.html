@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SNBP Daily Task</title>
+<meta name="description" content="SNBP team daily activity log: each employee files the day's tasks, hours, wins and blockers every evening; the dashboard shows the team by date and person.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1a1817">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1817'/%3E%3Crect x='7' y='8' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3Crect x='14' y='8' width='5' height='5' rx='1' fill='%230d7680'/%3E%3Crect x='21' y='8' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3Crect x='7' y='15' width='5' height='5' rx='1' fill='%230d7680'/%3E%3Crect x='14' y='15' width='5' height='5' rx='1' fill='%23990f3d'/%3E%3Crect x='7' y='22' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<script src="config.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand"><span id="orgName">SNBP</span> <span>Daily Task</span></div>
+  <div class="clock"><div class="sky" aria-hidden="true"><i id="skyDot"></i></div><span id="clk"></span></div>
+  <div id="who" style="display:flex;gap:10px;align-items:center"><span id="whoName">Loading…</span><button class="topbtn" id="outBtn" hidden>Sign out</button></div>
+</div></header>
+
+<!-- shown when config.js has no Firebase settings yet -->
+<section id="g-config" class="gate" hidden><div class="card setup">
+  <h2>Almost ready</h2>
+  <p class="mut">This site has no database connected yet. The admin needs to do a one-time, free setup:</p>
+  <ol>
+    <li>Create a free Firebase project and turn on <b>Email/Password</b> sign-in and <b>Firestore</b>.</li>
+    <li>Paste the project's web settings into <code>config.js</code> in the GitHub repository.</li>
+    <li>Paste <code>firestore.rules</code> into Firestore → Rules and publish.</li>
+  </ol>
+  <p class="mut sm">Full steps are in the repository's README.</p>
+</div></section>
+
+<!-- first admin -->
+<section id="g-setup" class="gate" hidden><div class="card">
+  <h2>Create the first admin</h2>
+  <p class="mut sm" style="margin:8px 0 0">This appears only once. The account you create here can open accounts for everyone else.</p>
+  <form id="setupForm" style="margin-top:18px">
+    <div><label for="suName">Your full name</label><input id="suName" required maxlength="80" autocomplete="name"></div>
+    <div><label for="suId">Employee ID</label><input id="suId" required maxlength="40" placeholder="e.g. ADMIN01" autocomplete="username"></div>
+    <div class="row3" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><label for="suRole">Designation</label><input id="suRole" maxlength="80"></div><div><label for="suDept">Department</label><input id="suDept" maxlength="80"></div></div>
+    <div><label for="suPw">Password (8+ characters)</label><input id="suPw" type="password" required minlength="8" autocomplete="new-password"></div>
+    <button class="pri" style="width:100%">Create admin and sign in</button>
+    <p class="err" id="suErr"></p>
+  </form>
+</div></section>
+
+<!-- sign in -->
+<section id="g-login" class="gate" hidden><div class="card">
+  <h2>Sign in</h2>
+  <p class="mut sm" style="margin:8px 0 0">Use the Employee ID and password your admin gave you.</p>
+  <form id="loginForm" style="margin-top:18px">
+    <div><label for="liId">Employee ID</label><input id="liId" required autocomplete="username" autocapitalize="characters"></div>
+    <div><label for="liPw">Password</label><input id="liPw" type="password" required autocomplete="current-password"></div>
+    <button class="pri" style="width:100%">Sign in</button>
+    <p class="err" id="liErr"></p>
+  </form>
+  <p class="sm mut">Forgot your password? Ask your admin to reset it.</p>
+</div></section>
+
+<!-- signed in but account closed -->
+<section id="g-closed" class="gate" hidden><div class="card">
+  <h2>Account not active</h2>
+  <p class="mut">This login has no active account. Ask your admin to open or reactivate it.</p>
+</div></section>
+
+<div id="app" hidden>
+<nav id="nav"><a href="#today" data-v="today">My day</a><a href="#dashboard" data-v="dashboard">Dashboard</a><a href="#people" data-v="people" id="navPeople" hidden>People</a><a href="#account" data-v="account">My account</a></nav>
+<div id="banner" class="band sm" style="padding-block:10px;display:none;background:var(--cla);color:#fff"></div>
+<main>
+<section id="v-today" class="band"><div class="wrap">
+  <h2 id="tdHead">Close your day</h2>
+  <p class="mut" id="tdSub" style="margin:8px 0 0">Every evening, write down what you worked on. It takes two minutes.</p>
+  <div id="tdBody"></div>
+</div></section>
+
+<section id="v-dashboard" class="band" hidden><div class="wrap">
+  <div class="ctl">
+    <div style="flex:0 1 240px"><label>Period</label><div class="seg" id="per"><button data-p="day">Day</button><button data-p="week">Week</button><button data-p="month">Month</button></div></div>
+    <div><label for="fDate">Date</label><input type="date" id="fDate"></div>
+    <div><label for="fPerson">Person</label><select id="fPerson"></select></div>
+    <div><label for="fDept">Department</label><select id="fDept"></select></div>
+    <div><label for="fQ">Search work</label><input id="fQ" type="search" placeholder="Client, task, blocker…"></div>
+  </div>
+  <p class="mut sm" id="rangeLbl" style="margin:18px 0 0"></p>
+  <h2 id="headline">Loading…</h2>
+  <div class="miss" id="missing"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid card">
+    <div class="gh"><h3>Rhythm of the last 28 days</h3>
+      <div class="key"><span><i></i>Not filed</span><span><i style="background:var(--t1);border-color:var(--t1)"></i>&lt;4h</span><span><i style="background:var(--t2);border-color:var(--t2)"></i>4–6h</span><span><i style="background:var(--t3);border-color:var(--t3)"></i>6–8h</span><span><i style="background:var(--t4);border-color:var(--t4)"></i>8h+</span><span><i style="border-radius:50%;background:var(--cla);border-color:var(--cla);width:9px;height:9px"></i>Blocker</span></div></div>
+    <p class="mut sm" style="margin:6px 0 0">Tap any cell to open that person's day.</p>
+    <div class="scroll"><div class="rg" id="rg"></div></div>
+  </div>
+
+  <div class="two">
+    <div><h3 id="cardsHead">Who filed today</h3><div class="ppl" id="ppl"></div></div>
+    <div class="stack2">
+      <div class="card cats"><h3>Where the hours went</h3><div id="cats"></div></div>
+      <div class="card"><h3>Stars of the period</h3><div id="stars" class="stack2" style="margin-top:12px"></div></div>
+    </div>
+  </div>
+  <div class="two">
+    <div class="wins"><h3>Highlights</h3><div id="wins"></div></div>
+    <div class="wins"><h3>Blockers needing help</h3><div id="blocks"></div></div>
+  </div>
+
+  <div class="feed"><div class="gh"><h3 id="feedHead">Full entries</h3><span><button id="csvBtn" hidden>Download CSV</button> <button id="printBtn">Print</button></span></div><div id="feed"></div></div>
+</div></section>
+
+<section id="v-people" class="band" hidden><div class="wrap">
+  <h2>Employee accounts</h2>
+  <p class="mut" style="margin:8px 0 0;max-width:70ch">Open an account for each team member. Give them their Employee ID and temporary password; they can change the password under My account.</p>
+  <div class="card" style="margin-top:20px">
+    <h3>Open a new account</h3>
+    <form id="addForm">
+    <div class="add2">
+      <div><label for="pName">Full name</label><input id="pName" required maxlength="80"></div>
+      <div><label for="pId">Employee ID (or their email)</label><input id="pId" required maxlength="60" placeholder="e.g. EMP014"></div>
+      <div><label for="pPw">Temporary password</label><div style="display:flex;gap:6px"><input id="pPw" required minlength="8" maxlength="64"><button type="button" id="genPw" title="Make a new password">New</button></div></div>
+      <div><label for="pRole">Designation</label><input id="pRole" maxlength="80" placeholder="e.g. Site engineer"></div>
+      <div><label for="pDept">Department</label><input id="pDept" maxlength="80" placeholder="e.g. Operations" list="deptList"><datalist id="deptList"></datalist></div>
+      <div><label>&nbsp;</label><label class="chk"><input type="checkbox" id="pAdmin"> Admin (can manage accounts)</label></div>
+    </div>
+    <div class="save"><button class="pri" id="pAdd">Open account</button><span class="err" id="pMsg" style="margin:0"></span></div>
+    </form>
+    <div id="creds"></div>
+  </div>
+  <div class="scroll"><table class="staff stack"><thead><tr><th>Name</th><th>Employee ID</th><th>Designation</th><th>Department</th><th>Role</th><th>Last filed</th><th></th></tr></thead><tbody id="staffBody"></tbody></table></div>
+  <div id="resetBox"></div>
+</div></section>
+
+<section id="v-account" class="band" hidden><div class="wrap" style="max-width:520px">
+  <h2>My account</h2>
+  <p class="mut" id="acInfo" style="margin:8px 0 0"></p>
+  <form id="pwForm" class="card" style="margin-top:20px">
+    <h3>Change password</h3>
+    <div style="margin-top:14px"><label for="pwOld">Current password</label><input id="pwOld" type="password" required autocomplete="current-password"></div>
+    <div style="margin-top:14px"><label for="pwNew">New password (8+ characters)</label><input id="pwNew" type="password" required minlength="8" autocomplete="new-password"></div>
+    <div class="save"><button class="pri">Change password</button><span id="pwMsg" class="sm"></span></div>
+  </form>
+</div></section>
+</main>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

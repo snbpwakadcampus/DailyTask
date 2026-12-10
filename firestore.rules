@@ -1,0 +1,59 @@
+rules_version = '2';
+
+// SNBP Daily Task — Firestore security rules
+// Paste this whole file into Firebase console → Firestore Database → Rules → Publish.
+//
+// Who can do what:
+//   • Anyone signed in with an ACTIVE account can read the team dashboard.
+//   • Each employee can write only their own daily entries.
+//   • Only admins can open, change or close accounts.
+//   • The very first admin can create themselves once, before setup is marked done.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function staffPath(uid) { return /databases/$(database)/documents/staff/$(uid); }
+    function me() { return get(staffPath(request.auth.uid)).data; }
+    function isStaff() { return signedIn() && exists(staffPath(request.auth.uid)) && me().active == true; }
+    function isAdmin() { return isStaff() && me().admin == true; }
+    function setupPath() { return /databases/$(database)/documents/meta/setup; }
+
+    // Tells the sign-in page whether the first admin still has to be created.
+    match /meta/setup {
+      allow read: if true;
+      allow create: if signedIn()
+        && !exists(setupPath())
+        && getAfter(staffPath(request.auth.uid)).data.admin == true;
+      allow update, delete: if false;
+    }
+
+    match /staff/{uid} {
+      allow read: if isStaff() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAdmin()
+        || (signedIn() && request.auth.uid == uid
+            && !exists(setupPath()) && existsAfter(setupPath())
+            && request.resource.data.admin == true
+            && request.resource.data.active == true);
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /entries/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.emp == me().emp
+        && id == me().emp + '_' + request.resource.data.date
+        && request.resource.data.date is string
+        && request.resource.data.tasks is list
+        && request.resource.data.tasks.size() <= 30;
+      allow update: if isStaff()
+        && resource.data.emp == me().emp
+        && request.resource.data.emp == me().emp
+        && request.resource.data.date == resource.data.date
+        && request.resource.data.tasks is list
+        && request.resource.data.tasks.size() <= 30;
+      allow delete: if isAdmin() || (isStaff() && resource.data.emp == me().emp);
+    }
+  }
+}
