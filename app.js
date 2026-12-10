@@ -2,7 +2,7 @@
 import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword,
   updatePassword, reauthenticateWithCredential, EmailAuthProvider, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, query, where, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, onSnapshot, writeBatch, documentId } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const CFG = window.SNBP_CONFIG || {};
 const DOMAIN = (CFG.loginDomain || 'snbp.staff').toLowerCase();
@@ -40,7 +40,7 @@ document.title = `${CFG.orgName || 'SNBP'} Daily Task`;
 
 /* ---------- state ---------- */
 const S = { view: 'today', period: 'day', date: TODAY, person: 'all', dept: 'all', q: '', fDate: TODAY, form: null,
-  uid: null, me: null, staff: [], win: {}, winKey: '', mine: {}, mineLoaded: false, lastEnts: [], unsub: [] };
+  uid: null, me: null, staff: [], roster: [], days: {}, winKey: '', mineLoaded: false, lastEnts: [], unsub: [] };
 
 /* ---------- evening clock ---------- */
 function tick() {
@@ -75,7 +75,7 @@ else {
 
 async function onUser(u) {
   for (const f of S.unsub) { try { f(); } catch (_) {} }
-  S.unsub = []; S.me = null; S.staff = []; S.win = {}; S.winKey = ''; S.mine = {}; S.mineLoaded = false; S.form = null;
+  S.unsub = []; S.me = null; S.staff = []; S.roster = []; S.rosterLoaded = false; S.days = {}; S.winKey = ''; S.mineLoaded = false; S.form = null;
   $('#outBtn').hidden = !u;
   if (!u) {
     $('#whoName').textContent = '';
@@ -100,29 +100,65 @@ async function onUser(u) {
 function startData() {
   S.unsub.push(onSnapshot(collection(db, 'staff'), sn => {
     S.staff = sn.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (S.me.admin) syncRoster();
     soon();
   }, err => banner('Could not load the team list: ' + authMsg(err))));
-  S.unsub.push(onSnapshot(query(collection(db, 'entries'), where('emp', '==', S.me.emp)), sn => {
-    const o = {}; for (const d of sn.docs) { const e = d.data(); o[e.date] = e; }
-    S.mine = o; const first = !S.mineLoaded; S.mineLoaded = true;
-    if (first || S.view !== 'today' || !S.form) soon();
-  }, err => banner('Could not load your entries: ' + authMsg(err))));
+  if (S.me.admin) {
+    S.unsub.push(onSnapshot(collection(db, 'roster'), sn => { S.roster = sn.docs.map(d => ({ id: d.id, ...d.data() })); S.rosterLoaded = true; syncRoster(); }, () => {}));
+    migrateOld();
+  }
+  // Your own recent days (for My day, streaks): always loaded.
+  watchDays('recent', addD(TODAY, -59), TODAY, () => { const first = !S.mineLoaded; S.mineLoaded = true; if (first || S.view !== 'today' || !S.form) soon(); });
   ensureWindow();
 }
 
-// Team entries are loaded for the window the dashboard needs (selected period + 60 days back for the grid and streaks).
+// One Firestore document per day ("days/2026-12-10") holds everyone's entry for that day, keyed by Employee ID.
+// That keeps reads tiny: a 60-day view is at most 60 reads, whatever the team size.
+const watchers = {};
+function watchDays(name, lo, hi, after) {
+  if (watchers[name]) { try { watchers[name].off(); } catch (_) {} }
+  const w = { lo, hi, seen: new Set() };
+  w.off = onSnapshot(query(collection(db, 'days'), where(documentId(), '>=', lo), where(documentId(), '<=', hi)), sn => {
+    const seen = new Set();
+    for (const d of sn.docs) { S.days[d.id] = d.data(); seen.add(d.id); }
+    for (const d of w.seen) if (!seen.has(d)) delete S.days[d];
+    w.seen = seen;
+    after ? after() : soon();
+  }, err => banner('Could not load entries: ' + authMsg(err)));
+  watchers[name] = w;
+  S.unsub.push(() => { try { w.off(); } catch (_) {} if (watchers[name] === w) delete watchers[name]; });
+}
 function ensureWindow() {
+  if (!S.me) return;
   const [a, z] = range();
-  const lo = [a, addD(S.date, -59)].sort()[0], hi = [z, S.date].sort()[1];
-  const key = lo + '|' + hi;
-  if (key === S.winKey) return;
-  S.winKey = key;
-  if (S.winUnsub) { try { S.winUnsub(); } catch (_) {} }
-  S.winUnsub = onSnapshot(query(collection(db, 'entries'), where('date', '>=', lo), where('date', '<=', hi)), sn => {
-    const o = {}; for (const d of sn.docs) { const e = d.data(); (o[e.emp] || (o[e.emp] = {}))[e.date] = e; }
-    S.win = o; soon();
-  }, err => banner('Could not load team entries: ' + authMsg(err)));
-  S.unsub.push(() => S.winUnsub && S.winUnsub());
+  const lo = [a, addD(S.date, -27)].sort()[0], hi = [z, S.date].sort()[1];
+  const rw = watchers.recent;
+  if (rw && lo >= rw.lo && hi <= rw.hi) return;
+  const key = lo + '|' + hi; if (key === S.winKey) return;
+  S.winKey = key; watchDays('dash', lo, hi);
+}
+
+// Public names for the team board (no login): roster/{uid} = name, Employee ID, designation, department, active.
+const pubOf = s => ({ name: s.name || '', emp: s.emp, empId: s.empId || s.emp, role: s.role || '', dept: s.dept || '', active: !!s.active });
+let syncing = false;
+async function syncRoster() {
+  if (!S.rosterLoaded || syncing || !S.me?.admin) return;
+  const want = S.staff.map(s => [s.id, pubOf(s)]).filter(([id, p]) => { const x = S.roster.find(y => y.id === id); return !x || JSON.stringify(pubOf(x)) !== JSON.stringify(p); });
+  if (!want.length) return;
+  syncing = true;
+  try { const b = writeBatch(db); for (const [id, p] of want.slice(0, 400)) b.set(doc(db, 'roster', id), p); await b.commit(); } catch (_) {}
+  syncing = false;
+}
+// Moves entries saved by the first version (one document per person per day) into the day documents. Runs once per browser.
+async function migrateOld() {
+  try {
+    if (localStorage.getItem('snbp-migrated-v2')) return;
+    const sn = await getDocs(collection(db, 'entries'));
+    const by = {};
+    for (const d of sn.docs) { const e = d.data(); if (e.emp && e.date) (by[e.date] || (by[e.date] = {}))[e.emp] = e; }
+    for (const [date, m] of Object.entries(by)) await setDoc(doc(db, 'days', date), m, { merge: true });
+    localStorage.setItem('snbp-migrated-v2', '1');
+  } catch (_) {}
 }
 
 function banner(t) { const b = $('#banner'); b.textContent = t; b.style.display = t ? 'block' : 'none'; }
@@ -139,6 +175,7 @@ $('#setupForm').addEventListener('submit', async e => {
     const cred = await createUserWithEmailAndPassword(auth, toEmail(emp), $('#suPw').value);
     const b = writeBatch(db);
     b.set(doc(db, 'staff', cred.user.uid), { name: name.slice(0, 80), emp, empId: $('#suId').value.trim().slice(0, 60), role: $('#suRole').value.trim().slice(0, 80), dept: $('#suDept').value.trim().slice(0, 80), admin: true, active: true, createdAt: Date.now() });
+    b.set(doc(db, 'roster', cred.user.uid), { name: name.slice(0, 80), emp, empId: $('#suId').value.trim().slice(0, 60), role: $('#suRole').value.trim().slice(0, 80), dept: $('#suDept').value.trim().slice(0, 80), active: true });
     b.set(doc(db, 'meta', 'setup'), { at: Date.now(), by: cred.user.uid });
     await b.commit();
   } catch (x) { err.textContent = authMsg(x); btn.disabled = false; }
@@ -160,10 +197,11 @@ const hasBlock = e => !!(e.block && e.block.trim()) || (e.tasks || []).some(t =>
 const initials = n => String(n).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
 const colOf = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLS[h % COLS.length]; };
 const av = emp => `<span class="av" style="background:${colOf(emp)}">${esc(initials(nameOf(emp)))}</span>`;
-const entry = (emp, d) => (S.me && emp === S.me.emp ? S.mine[d] : null) || (S.win[emp] || {})[d];
+const entry = (emp, d) => (S.days[d] || {})[emp];
+const myE = d => entry(S.me.emp, d);
 const workday = d => parse(d).getDay() !== 0;
 function streak(emp) { let d = TODAY, n = 0; if (!entry(emp, d)) d = addD(d, -1); for (let i = 0; i < 400; i++) { if (!workday(d)) { d = addD(d, -1); continue; } if (entry(emp, d)) { n++; d = addD(d, -1); } else break; } return n; }
-function lastFiled(emp) { const src = emp === S.me?.emp ? S.mine : (S.win[emp] || {}); const k = Object.keys(src).sort(); return k[k.length - 1]; }
+function lastFiled(emp) { const k = Object.keys(S.days).filter(d => S.days[d][emp]).sort(); return k[k.length - 1]; }
 function range() { const d = S.date; if (S.period === 'day') return [d, d]; if (S.period === 'week') return [addD(d, -6), d]; const x = parse(d); return [ymd(new Date(x.getFullYear(), x.getMonth(), 1)), ymd(new Date(x.getFullYear(), x.getMonth() + 1, 0))]; }
 function days(a, b) { const o = []; for (let d = a; d <= b; d = addD(d, 1)) o.push(d); return o; }
 const people = () => active().filter(s => (S.dept === 'all' || (s.dept || '') === S.dept) && (S.person === 'all' || s.emp === S.person)).map(s => s.emp);
@@ -187,7 +225,7 @@ let rT; const soon = () => { clearTimeout(rT); rT = setTimeout(() => { if (S.vie
 /* ---------- MY DAY ---------- */
 const blankTask = () => ({ t: '', c: CATS[0], h: '', s: 'Done' });
 function loadForm(d) {
-  const e = S.mine[d]; let draft = null;
+  const e = myE(d); let draft = null;
   try { draft = JSON.parse(localStorage.getItem(`snbp-draft-${S.me.emp}-${d}`) || 'null'); } catch (_) {}
   S.form = e ? JSON.parse(JSON.stringify(e)) : (draft || { mode: 'Office', tasks: [blankTask()], win: '', block: '', plan: '', energy: 3 });
   S.form.date = d; if (!S.form.tasks?.length) S.form.tasks = [blankTask()];
@@ -197,12 +235,12 @@ function renderToday() {
   const b = $('#tdBody');
   if (!S.mineLoaded) { b.innerHTML = '<p class="mut" style="margin-top:20px">Opening your log…</p>'; return; }
   if (!S.form || S.form.date !== S.fDate) loadForm(S.fDate);
-  const f = S.form, me = S.me, done = !!S.mine[f.date];
+  const f = S.form, me = S.me, done = !!myE(f.date);
   $('#tdHead').textContent = f.date === TODAY ? (done ? 'Today is filed. Edit anytime.' : 'Close your day, ' + (me.name || '').split(' ')[0]) : 'Log for ' + fmt(f.date);
   $('#tdSub').textContent = [me.role, me.dept].filter(Boolean).join(' · ') || 'Every evening, write down what you worked on.';
   const total = f.tasks.reduce((a, t) => a + (+t.h || 0), 0), st = streak(me.emp);
-  const strip = days(addD(TODAY, -13), TODAY).map(d => { const e = S.mine[d], h = e ? hrs(e) : 0; const c = !e ? '' : h >= 8 ? 'var(--t4)' : h >= 6 ? 'var(--t3)' : h >= 4 ? 'var(--t2)' : 'var(--t1)'; return `<b title="${fmt(d)}${e ? ' · ' + h + 'h' : ' · not filed'}" style="${c ? `background:${c};border-color:${c}` : ''}${d === f.date ? ';outline:2px solid var(--cla)' : ''}"></b>`; }).join('');
-  const x = new Date(), ms = days(ymd(new Date(x.getFullYear(), x.getMonth(), 1)), TODAY).map(d => S.mine[d]).filter(Boolean);
+  const strip = days(addD(TODAY, -13), TODAY).map(d => { const e = myE(d), h = e ? hrs(e) : 0; const c = !e ? '' : h >= 8 ? 'var(--t4)' : h >= 6 ? 'var(--t3)' : h >= 4 ? 'var(--t2)' : 'var(--t1)'; return `<b title="${fmt(d)}${e ? ' · ' + h + 'h' : ' · not filed'}" style="${c ? `background:${c};border-color:${c}` : ''}${d === f.date ? ';outline:2px solid var(--cla)' : ''}"></b>`; }).join('');
+  const x = new Date(), ms = days(ymd(new Date(x.getFullYear(), x.getMonth(), 1)), TODAY).map(d => myE(d)).filter(Boolean);
   const mh = ms.reduce((s, e) => s + hrs(e), 0), md = ms.reduce((s, e) => s + (e.tasks || []).filter(t => t.s === 'Done').length, 0);
   b.innerHTML = `<div class="form"><div class="card">
   <div class="row3"><div><label for="tdDate">Date</label><input type="date" id="tdDate" max="${TODAY}" min="${addD(TODAY, -7)}" value="${f.date}"></div>
@@ -221,7 +259,7 @@ function renderToday() {
    <div><label for="fPlan">Plan for tomorrow</label><textarea id="fPlan" rows="2" maxlength="600">${esc(f.plan)}</textarea></div>
    <div><label>Energy at day's end</label><div class="energy" id="energy">${[1, 2, 3, 4, 5].map(n => `<button type="button" aria-pressed="${f.energy === n}" data-e="${n}">${['Drained', 'Low', 'Steady', 'Good', 'Charged'][n - 1]}</button>`).join('')}</div></div>
   </div>
-  <div class="save"><button class="pri" id="saveBtn">${done ? 'Update entry' : 'File my day'}</button><span class="sm" id="saveMsg">${done ? 'Filed ' + new Date(S.mine[f.date].at || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Your draft is kept on this device until you file.'}</span></div>
+  <div class="save"><button class="pri" id="saveBtn">${done ? 'Update entry' : 'File my day'}</button><span class="sm" id="saveMsg">${done ? 'Filed ' + new Date(myE(f.date).at || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Your draft is kept on this device until you file.'}</span></div>
  </div>
  <div class="stack2"><div class="card"><span class="mut sm">Filing streak</span><div class="big">${st}<span style="font-size:20px"> day${st === 1 ? '' : 's'}</span></div><p class="sm mut" style="margin:6px 0 0">Sundays don't break a streak.</p>
   <div class="strip" aria-label="Your last 14 days">${strip}</div><p class="sm mut" style="margin:6px 0 0">Your last 14 days, darker = more hours.</p></div>
@@ -247,9 +285,9 @@ $('#tdBody').addEventListener('click', async e => {
     t.disabled = true; m.textContent = 'Filing…';
     const d = { emp: S.me.emp, uid: S.uid, date: f.date, mode: f.mode, tasks, win: String(f.win || '').trim().slice(0, 600), block: String(f.block || '').trim().slice(0, 600), plan: String(f.plan || '').trim().slice(0, 600), energy: +f.energy || 3, at: Date.now() };
     try {
-      await setDoc(doc(db, 'entries', `${S.me.emp}_${f.date}`), d);
+      await setDoc(doc(db, 'days', f.date), { [S.me.emp]: d }, { merge: true });
       try { localStorage.removeItem(`snbp-draft-${S.me.emp}-${f.date}`); } catch (_) {}
-      S.mine[f.date] = d; S.form = null; renderToday(); $('#saveMsg').textContent = 'Filed. Good work today.';
+      (S.days[f.date] || (S.days[f.date] = {}))[S.me.emp] = d; S.form = null; renderToday(); $('#saveMsg').textContent = 'Filed. Good work today.';
     } catch (x) { t.disabled = false; m.textContent = 'Could not save: ' + authMsg(x); }
   }
 });
@@ -337,7 +375,7 @@ async function createLogin(emp, pw) {
   finally { deleteApp(tmp).catch(() => {}); }
 }
 function credsBox(name, id, pw) {
-  const url = location.origin + location.pathname;
+  const url = new URL('app.html', location.href).href.replace(/[?#].*$/, '');
   const text = `Hi ${name}, your SNBP Daily Task login:\nSite: ${url}\nEmployee ID: ${id}\nPassword: ${pw}\nPlease change your password under "My account" after signing in.`;
   $('#creds').innerHTML = `<div class="creds"><b>Account ready. Give these to ${esc(name)}:</b><br>Site: <code>${esc(url)}</code><br>Employee ID: <code>${esc(id)}</code><br>Password: <code>${esc(pw)}</code><div class="save" style="margin-top:10px"><button type="button" id="copyCreds">Copy message</button><span class="sm" id="copyMsg"></span></div></div>`;
   $('#copyCreds').onclick = async () => { try { await navigator.clipboard.writeText(text); $('#copyMsg').textContent = 'Copied.'; } catch (_) { $('#copyMsg').textContent = 'Select and copy the details above.'; } };
@@ -352,7 +390,8 @@ $('#addForm').addEventListener('submit', async e => {
   btn.disabled = true; m.className = 'sm'; m.textContent = 'Opening account…';
   try {
     const uid = await createLogin(emp, pw);
-    await setDoc(doc(db, 'staff', uid), { name: name.slice(0, 80), emp, empId: rawId.slice(0, 60), role: $('#pRole').value.trim().slice(0, 80), dept: $('#pDept').value.trim().slice(0, 80), admin: $('#pAdmin').checked, active: true, createdAt: Date.now(), createdBy: S.uid });
+    const rec = { name: name.slice(0, 80), emp, empId: rawId.slice(0, 60), role: $('#pRole').value.trim().slice(0, 80), dept: $('#pDept').value.trim().slice(0, 80), admin: $('#pAdmin').checked, active: true, createdAt: Date.now(), createdBy: S.uid };
+    const bt = writeBatch(db); bt.set(doc(db, 'staff', uid), rec); bt.set(doc(db, 'roster', uid), pubOf(rec)); await bt.commit();
     credsBox(name, rawId, pw); e.target.reset(); $('#pPw').value = genPw(); m.textContent = '';
   } catch (x) {
     m.className = 'err'; m.textContent = x?.code === 'auth/email-already-in-use' ? 'That Employee ID already has a login. If it belonged to someone who left, use a new ID, or see "Reset a password" below.' : authMsg(x);
@@ -365,20 +404,38 @@ function renderPeople() {
   $('#deptList').innerHTML = [...new Set(S.staff.map(s => s.dept).filter(Boolean))].map(d => `<option value="${esc(d)}">`).join('');
   const list = S.staff.filter(s => s.active || !S.staff.some(o => o.active && o.emp === s.emp)).sort((a, b) => (b.active - a.active) || (a.name || '').localeCompare(b.name || ''));
   $('#staffBody').innerHTML = list.length ? list.map(s => { const l = lastFiled(s.emp); const self = s.id === S.uid; return `<tr class="${s.active ? '' : 'off'}"><td><span class="ph">${av(s.emp)}<b>${esc(s.name)}</b></span></td><td>${esc(showId(s))}</td><td>${esc(s.role || '')}</td><td>${esc(s.dept || '')}</td><td>${s.admin ? '<span class="tag tl">Admin</span>' : 'Employee'}${s.active ? '' : ' <span class="tag cl">Closed</span>'}</td><td>${l ? fmt(l) : '—'}</td>
-    <td><div class="acts">${s.active ? `${self ? '' : `<button data-act="admin" data-id="${esc(s.id)}">${s.admin ? 'Remove admin' : 'Make admin'}</button>`}<button data-act="reset" data-id="${esc(s.id)}">Reset password</button>${self ? '' : `<button data-act="close" data-id="${esc(s.id)}">Close account</button>`}` : `<button data-act="open" data-id="${esc(s.id)}">Reactivate</button>`}</div></td></tr>`; }).join('') : '<tr><td colspan="7" class="mut">No accounts yet.</td></tr>';
+    <td><div class="acts">${s.active ? `<button data-act="edit" data-id="${esc(s.id)}">Edit</button>${self ? '' : `<button data-act="admin" data-id="${esc(s.id)}">${s.admin ? 'Remove admin' : 'Make admin'}</button>`}<button data-act="reset" data-id="${esc(s.id)}">Reset password</button>${self ? '' : `<button data-act="close" data-id="${esc(s.id)}">Close account</button>`}` : `<button data-act="open" data-id="${esc(s.id)}">Reactivate</button>`}</div></td></tr>`; }).join('') : '<tr><td colspan="7" class="mut">No accounts yet.</td></tr>';
 }
 $('#staffBody').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const s = S.staff.find(x => x.id === b.dataset.id); if (!s) return;
   const act = b.dataset.act;
   if ((act === 'close' || act === 'admin') && b.dataset.ok !== '1') { const was = b.textContent; b.dataset.ok = '1'; b.textContent = 'Tap again to confirm'; setTimeout(() => { b.dataset.ok = ''; b.textContent = was; }, 4000); return; }
   if (act === 'reset') return showReset(s);
+  if (act === 'edit') return showEdit(s);
   b.disabled = true;
   try {
     if (act === 'admin') await updateDoc(doc(db, 'staff', s.id), { admin: !s.admin });
-    if (act === 'close') await updateDoc(doc(db, 'staff', s.id), { active: false, closedAt: Date.now() });
-    if (act === 'open') await updateDoc(doc(db, 'staff', s.id), { active: true });
+    if (act === 'close' || act === 'open') { const b2 = writeBatch(db); b2.update(doc(db, 'staff', s.id), act === 'close' ? { active: false, closedAt: Date.now() } : { active: true }); b2.set(doc(db, 'roster', s.id), { ...pubOf(s), active: act === 'open' }); await b2.commit(); }
   } catch (x) { b.disabled = false; b.textContent = authMsg(x); }
 });
+function showEdit(s) {
+  const box = $('#resetBox');
+  box.innerHTML = `<form class="card" id="editForm" style="margin-top:22px"><h3>Edit ${esc(s.name)}</h3>
+   <div class="add2"><div><label for="eName">Full name</label><input id="eName" required maxlength="80" value="${esc(s.name)}"></div>
+   <div><label for="eRole">Designation</label><input id="eRole" maxlength="80" value="${esc(s.role || '')}"></div>
+   <div><label for="eDept">Department</label><input id="eDept" maxlength="80" list="deptList" value="${esc(s.dept || '')}"></div>
+   <div><label>Employee ID</label><input value="${esc(showId(s))}" disabled><span class="sm mut">The login ID can't change. To use a new ID, close this account and open a new one.</span></div></div>
+   <div class="save"><button class="pri">Save changes</button><button type="button" id="eCancel">Cancel</button><span class="sm" id="eMsg"></span></div></form>`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#eName').focus();
+  $('#eCancel').onclick = () => { box.innerHTML = ''; };
+  $('#editForm').onsubmit = async e => {
+    e.preventDefault(); const m = $('#eMsg'); m.textContent = 'Saving…';
+    const upd = { name: $('#eName').value.trim().slice(0, 80), role: $('#eRole').value.trim().slice(0, 80), dept: $('#eDept').value.trim().slice(0, 80) };
+    if (!upd.name) { m.textContent = 'Name is required.'; return; }
+    try { const b = writeBatch(db); b.update(doc(db, 'staff', s.id), upd); b.set(doc(db, 'roster', s.id), pubOf({ ...s, ...upd })); await b.commit(); box.innerHTML = ''; }
+    catch (x) { m.textContent = authMsg(x); }
+  };
+}
 function showReset(s) {
   const box = $('#resetBox'), isMail = s.emp.includes('@');
   box.innerHTML = `<div class="card" style="margin-top:22px"><h3>Reset password for ${esc(s.name)}</h3>${isMail
@@ -398,6 +455,8 @@ function showReset(s) {
       const b = writeBatch(db);
       b.set(doc(db, 'staff', uid), { ...rest, active: true, createdAt: Date.now(), createdBy: S.uid, replaces: id });
       b.update(doc(db, 'staff', id), { active: false, replacedBy: uid });
+      b.set(doc(db, 'roster', uid), pubOf({ ...rest, active: true }));
+      b.set(doc(db, 'roster', id), pubOf({ ...rest, active: false }));
       await b.commit();
       box.innerHTML = ''; credsBox(s.name, showId(s), pw); $('#creds').scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (x) { m.textContent = x?.code === 'auth/email-already-in-use' ? 'The old login still exists. Delete it in the Firebase console first (step 1).' : authMsg(x); }

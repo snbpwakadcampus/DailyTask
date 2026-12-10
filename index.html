@@ -3,148 +3,199 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SNBP Daily Task</title>
-<meta name="description" content="SNBP team daily activity log: each employee files the day's tasks, hours, wins and blockers every evening; the dashboard shows the team by date and person.">
+<title>SNBP Team Board · Live daily activity</title>
+<meta name="description" content="SNBP team board: today's work across the team, live. Who has filed, hours, wins, blockers and the last two weeks at a glance.">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#1a1817">
+<meta name="theme-color" content="#14100e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1817'/%3E%3Crect x='7' y='8' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3Crect x='14' y='8' width='5' height='5' rx='1' fill='%230d7680'/%3E%3Crect x='21' y='8' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3Crect x='7' y='15' width='5' height='5' rx='1' fill='%230d7680'/%3E%3Crect x='14' y='15' width='5' height='5' rx='1' fill='%23990f3d'/%3E%3Crect x='7' y='22' width='5' height='5' rx='1' fill='%2386c2c6'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800;900&display=swap" rel="stylesheet">
 <script src="config.js"></script>
+<style>
+/* VOICE: a campus scoreboard at dusk — proud, calm, readable from across a room.
+   IDEA: the day's ledger lit up: each person is a tile that switches on when they file.
+   PICTURE: a big progress ring of who has filed, beside a live feed of filings.
+   COLOUR and TYPE: night ink #14100e, warm pink #ffb8a8, teal #3fb3bc, claret #ef6b92; Libre Franklin 900/400.
+   LAYOUT: top bar with date and login → hero (ring + feed) → win spotlight → team wall → rhythm → departments, blockers. */
+:root{--bg:#14100e;--pan:#1f1916;--pan2:#2a221e;--ink:#f8eeea;--mut:#b6a59e;--line:#3a2e29;--pink:#ffb8a8;--teal:#3fb3bc;--teal2:#1f6168;--cla:#ef6b92;--gold:#f6c26b;--t1:#173a3d;--t2:#1f6168;--t3:#2b8f98;--t4:#4fc7d0}
+*{box-sizing:border-box;min-width:0}
+html{color-scheme:dark}
+body{margin:0;background:radial-gradient(1200px 600px at 85% -10%,#3a1d24 0%,transparent 60%),radial-gradient(900px 500px at -10% 10%,#11343a 0%,transparent 55%),var(--bg);background-attachment:fixed;color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2,h3{margin:0;line-height:1.06;text-wrap:balance}
+h2{font-size:clamp(22px,2.6vw,30px);font-weight:800}
+button,a.btn{font:inherit;color:inherit;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--pan);cursor:pointer;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.wrap{max-width:1320px;margin:0 auto;padding:0 max(4vw,16px)}
+.mut{color:var(--mut)}.sm{font-size:13px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
 </head>
 <body>
-<header class="top"><div class="wrap">
-  <div class="brand"><span id="orgName">SNBP</span> <span>Daily Task</span></div>
-  <div class="clock"><div class="sky" aria-hidden="true"><i id="skyDot"></i></div><span id="clk"></span></div>
-  <div id="who" style="display:flex;gap:10px;align-items:center"><span id="whoName">Loading…</span><button class="topbtn" id="outBtn" hidden>Sign out</button></div>
+
+<style>
+.bar{position:sticky;top:0;z-index:10;background:#14100ee6;backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;min-height:68px;padding-block:10px}
+.brand{font-weight:900;font-size:20px;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+.brand i{width:28px;height:28px;border-radius:7px;background:conic-gradient(var(--teal) 0 25%,var(--pink) 0 50%,var(--cla) 0 75%,var(--teal2) 0);display:inline-block}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--teal);border:1px solid var(--teal2);padding:3px 10px;border-radius:99px}
+.live b{width:8px;height:8px;border-radius:50%;background:var(--teal);animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #3fb3bc99}70%{box-shadow:0 0 0 9px #3fb3bc00}100%{box-shadow:0 0 0 0 #3fb3bc00}}
+.dnav{display:flex;align-items:center;gap:6px;margin-left:auto}
+#prev,#next{width:44px;padding:0;justify-content:center}
+.dnav input{min-height:44px;border-radius:999px;border:1px solid var(--line);background:var(--pan);color:var(--ink);padding:0 14px;font:inherit;font-size:15px;color-scheme:dark}
+.login{background:var(--pink);color:#2a1210;border-color:var(--pink);font-weight:800}
+.login:hover{filter:brightness(1.06)}
+@media(max-width:760px){.dnav{margin-left:0;order:3;width:100%}.dnav input{flex:1}.bar .login{margin-left:auto}}
+</style>
+<header class="bar"><div class="wrap">
+  <div class="brand"><i aria-hidden="true"></i><span><span id="org">SNBP</span> Team Board</span></div>
+  <span class="live" id="liveTag"><b></b>LIVE</span>
+  <div class="dnav"><button id="prev" aria-label="Previous day">‹</button><input type="date" id="day" aria-label="Date"><button id="next" aria-label="Next day">›</button><button id="todayBtn">Today</button><button id="tvBtn" title="Full screen for a TV or projector">TV mode</button></div>
+  <a class="btn login" href="app.html">Staff / Admin login →</a>
 </div></header>
 
-<!-- shown when config.js has no Firebase settings yet -->
-<section id="g-config" class="gate" hidden><div class="card setup">
-  <h2>Almost ready</h2>
-  <p class="mut">This site has no database connected yet. The admin needs to do a one-time, free setup:</p>
-  <ol>
-    <li>Create a free Firebase project and turn on <b>Email/Password</b> sign-in and <b>Firestore</b>.</li>
-    <li>Paste the project's web settings into <code>config.js</code> in the GitHub repository.</li>
-    <li>Paste <code>firestore.rules</code> into Firestore → Rules and publish.</li>
-  </ol>
-  <p class="mut sm">Full steps are in the repository's README.</p>
-</div></section>
-
-<!-- first admin -->
-<section id="g-setup" class="gate" hidden><div class="card">
-  <h2>Create the first admin</h2>
-  <p class="mut sm" style="margin:8px 0 0">This appears only once. The account you create here can open accounts for everyone else.</p>
-  <form id="setupForm" style="margin-top:18px">
-    <div><label for="suName">Your full name</label><input id="suName" required maxlength="80" autocomplete="name"></div>
-    <div><label for="suId">Employee ID</label><input id="suId" required maxlength="40" placeholder="e.g. ADMIN01" autocomplete="username"></div>
-    <div class="row3" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><label for="suRole">Designation</label><input id="suRole" maxlength="80"></div><div><label for="suDept">Department</label><input id="suDept" maxlength="80"></div></div>
-    <div><label for="suPw">Password (8+ characters)</label><input id="suPw" type="password" required minlength="8" autocomplete="new-password"></div>
-    <button class="pri" style="width:100%">Create admin and sign in</button>
-    <p class="err" id="suErr"></p>
-  </form>
-</div></section>
-
-<!-- sign in -->
-<section id="g-login" class="gate" hidden><div class="card">
-  <h2>Sign in</h2>
-  <p class="mut sm" style="margin:8px 0 0">Use the Employee ID and password your admin gave you.</p>
-  <form id="loginForm" style="margin-top:18px">
-    <div><label for="liId">Employee ID</label><input id="liId" required autocomplete="username" autocapitalize="characters"></div>
-    <div><label for="liPw">Password</label><input id="liPw" type="password" required autocomplete="current-password"></div>
-    <button class="pri" style="width:100%">Sign in</button>
-    <p class="err" id="liErr"></p>
-  </form>
-  <p class="sm mut">Forgot your password? Ask your admin to reset it.</p>
-</div></section>
-
-<!-- signed in but account closed -->
-<section id="g-closed" class="gate" hidden><div class="card">
-  <h2>Account not active</h2>
-  <p class="mut">This login has no active account. Ask your admin to open or reactivate it.</p>
-</div></section>
-
-<div id="app" hidden>
-<nav id="nav"><a href="#today" data-v="today">My day</a><a href="#dashboard" data-v="dashboard">Dashboard</a><a href="#people" data-v="people" id="navPeople" hidden>People</a><a href="#account" data-v="account">My account</a></nav>
-<div id="banner" class="band sm" style="padding-block:10px;display:none;background:var(--cla);color:#fff"></div>
-<main>
-<section id="v-today" class="band"><div class="wrap">
-  <h2 id="tdHead">Close your day</h2>
-  <p class="mut" id="tdSub" style="margin:8px 0 0">Every evening, write down what you worked on. It takes two minutes.</p>
-  <div id="tdBody"></div>
-</div></section>
-
-<section id="v-dashboard" class="band" hidden><div class="wrap">
-  <div class="ctl">
-    <div style="flex:0 1 240px"><label>Period</label><div class="seg" id="per"><button data-p="day">Day</button><button data-p="week">Week</button><button data-p="month">Month</button></div></div>
-    <div><label for="fDate">Date</label><input type="date" id="fDate"></div>
-    <div><label for="fPerson">Person</label><select id="fPerson"></select></div>
-    <div><label for="fDept">Department</label><select id="fDept"></select></div>
-    <div><label for="fQ">Search work</label><input id="fQ" type="search" placeholder="Client, task, blocker…"></div>
-  </div>
-  <p class="mut sm" id="rangeLbl" style="margin:18px 0 0"></p>
-  <h2 id="headline">Loading…</h2>
-  <div class="miss" id="missing"></div>
-  <div class="kpis" id="kpis"></div>
-
-  <div class="grid card">
-    <div class="gh"><h3>Rhythm of the last 28 days</h3>
-      <div class="key"><span><i></i>Not filed</span><span><i style="background:var(--t1);border-color:var(--t1)"></i>&lt;4h</span><span><i style="background:var(--t2);border-color:var(--t2)"></i>4–6h</span><span><i style="background:var(--t3);border-color:var(--t3)"></i>6–8h</span><span><i style="background:var(--t4);border-color:var(--t4)"></i>8h+</span><span><i style="border-radius:50%;background:var(--cla);border-color:var(--cla);width:9px;height:9px"></i>Blocker</span></div></div>
-    <p class="mut sm" style="margin:6px 0 0">Tap any cell to open that person's day.</p>
-    <div class="scroll"><div class="rg" id="rg"></div></div>
-  </div>
-
-  <div class="two">
-    <div><h3 id="cardsHead">Who filed today</h3><div class="ppl" id="ppl"></div></div>
-    <div class="stack2">
-      <div class="card cats"><h3>Where the hours went</h3><div id="cats"></div></div>
-      <div class="card"><h3>Stars of the period</h3><div id="stars" class="stack2" style="margin-top:12px"></div></div>
+<style>
+.hero{padding:clamp(24px,4vw,48px) 0 8px}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:stretch}
+.score{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:center;background:linear-gradient(135deg,#241c19,#1a1513);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,36px);position:relative;overflow:hidden}
+.score::after{content:"";position:absolute;inset:auto -60px -80px auto;width:260px;height:260px;border-radius:50%;background:radial-gradient(var(--cla),transparent 70%);opacity:.18;pointer-events:none}
+.ring{width:clamp(170px,22vw,240px);aspect-ratio:1;position:relative}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:14}
+.ring .bgc{stroke:#ffffff14}.ring .fg{stroke:url(#ringGrad);stroke-linecap:round;transition:stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1)}
+.ring .mid{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.ring .mid b{display:block;font-size:clamp(44px,6vw,72px);font-weight:900;line-height:1;letter-spacing:-.03em}
+.ring .mid span{font-size:13px;color:var(--mut)}
+.kick{font-size:13px;font-weight:700;color:var(--pink);letter-spacing:.02em}
+#headline{font-size:clamp(28px,3.6vw,46px);font-weight:900;letter-spacing:-.02em;margin:6px 0 14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px}
+.stats div{background:#ffffff08;border:1px solid #ffffff10;border-radius:14px;padding:10px 12px}
+.stats b{display:block;font-size:clamp(22px,2.4vw,30px);font-weight:900;line-height:1.1;white-space:nowrap}
+.stats span{font-size:12px;color:var(--mut)}
+.waiting{margin-top:14px;font-size:14px}.waiting b{color:var(--cla)}
+.feed{background:var(--pan);border:1px solid var(--line);border-radius:24px;padding:20px;display:flex;flex-direction:column;min-height:300px}
+.feed ol{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:340px}
+.feed li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px;border-radius:14px;background:#ffffff06;animation:in .6s ease both}
+.feed li .t{font-size:12px;color:var(--mut);white-space:nowrap}
+.feed li p{margin:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:14px;color:#fff;flex:none}
+@media(max-width:900px){.hero .wrap{grid-template-columns:1fr}}
+@media(max-width:560px){.score{grid-template-columns:1fr;justify-items:center;text-align:center}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="hero"><div class="wrap">
+  <div class="score">
+    <div class="ring" aria-hidden="true"><svg viewBox="0 0 120 120"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4fc7d0"/><stop offset="1" stop-color="#ffb8a8"/></linearGradient></defs><circle class="bgc" cx="60" cy="60" r="52"/><circle class="fg" id="ringFg" cx="60" cy="60" r="52" stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg>
+      <div class="mid"><div><b id="ringNum">–</b><span id="ringSub">filed</span></div></div></div>
+    <div>
+      <div class="kick" id="dateLbl">Loading today…</div>
+      <h1 id="headline">Opening the board…</h1>
+      <div class="stats" id="stats"></div>
+      <div class="waiting" id="waiting"></div>
     </div>
   </div>
+  <div class="feed">
+    <h2>Just filed</h2>
+    <ol id="feedList"><li><span class="mut sm">Entries appear here the moment someone files.</span></li></ol>
+  </div>
+</div></section>
+
+<style>
+.spot{padding:24px 0 8px}
+.spotc{position:relative;border-radius:24px;padding:clamp(22px,3vw,36px) clamp(22px,4vw,48px);background:linear-gradient(110deg,#3a1d24 0%,#2a1d2a 45%,#11343a 100%);border:1px solid #ffffff14;overflow:hidden;min-height:150px}
+.spotc .q{font-size:clamp(22px,3vw,36px);font-weight:800;line-height:1.2;max-width:34ch;text-wrap:balance;transition:opacity .5s}
+.spotc .by{margin-top:12px;display:flex;align-items:center;gap:10px;font-size:14px;color:#f1dcd6}
+.spotc .lab{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:var(--gold);margin-bottom:10px}
+.dots{position:absolute;right:20px;bottom:16px;display:flex;gap:6px}.dots i{width:8px;height:8px;border-radius:50%;background:#ffffff30}.dots i.on{background:var(--gold)}
+</style>
+<section class="spot"><div class="wrap">
+  <div class="spotc" id="spot"><div class="lab">★ Win of the day</div><div class="q" id="spotQ">Wins written by the team show up here.</div><div class="by" id="spotBy"></div><div class="dots" id="spotDots"></div></div>
+</div></section>
+
+<style>
+.wall{padding:28px 0 8px}
+.whead{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;justify-content:space-between}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:38px;font-size:14px;font-weight:600}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:16px}
+.tile{text-align:left;display:flex;flex-direction:column;gap:10px;align-items:stretch;min-height:0;padding:16px;border-radius:18px;background:linear-gradient(160deg,#243033 0%,#1d1a19 70%);border:1px solid #2f5a5e;box-shadow:0 0 0 1px #3fb3bc10,0 10px 30px -18px #3fb3bc;font-weight:400;transition:transform .2s}
+.tile:hover{transform:translateY(-2px)}
+.tile.off{background:transparent;border:1.5px dashed var(--line);box-shadow:none;opacity:.75}
+.tile .ph{display:flex;align-items:center;gap:10px}.tile .ph b{display:block;font-size:16px;line-height:1.2}
+.tile .ph span{font-size:12px;color:var(--mut)}
+.tile .hrs{display:flex;align-items:baseline;gap:6px}.tile .hrs b{font-size:28px;font-weight:900;line-height:1}
+.meter{height:6px;border-radius:3px;background:#ffffff12;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--pink))}
+.tasks{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:#ffffff10;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.tag.ok{background:#3fb3bc26;color:#9fe3e8}.tag.bl{background:#ef6b9230;color:#ffb3c8}.tag.wip{background:#f6c26b22;color:#f6d08e}
+.tile .wait{font-size:14px;color:var(--mut)}
+.deptH{grid-column:1/-1;font-size:13px;font-weight:800;color:var(--pink);margin-top:6px}
+</style>
+<section class="wall"><div class="wrap">
+  <div class="whead"><div><h2 id="wallHead">Today across the team</h2><p class="mut sm" style="margin:4px 0 0">Tap anyone to see their full day.</p></div>
+  <div class="chips" id="deptChips"></div></div>
+  <div class="tiles" id="tiles"></div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;padding:28px 0 8px}
+.card{background:var(--pan);border:1px solid var(--line);border-radius:20px;padding:20px}
+.rg{display:grid;gap:3px;margin-top:14px;min-width:520px}
+.rg .nm{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:8px;align-self:center}
+.rg .dh{font-size:11px;color:var(--mut);text-align:center}.rg .dh.we{color:var(--cla)}
+.rg i{height:24px;border-radius:5px;border:1.5px solid var(--line);position:relative;display:block}
+.rg i.h1{background:var(--t1);border-color:var(--t1)}.rg i.h2{background:var(--t2);border-color:var(--t2)}.rg i.h3{background:var(--t3);border-color:var(--t3)}.rg i.h4{background:var(--t4);border-color:var(--t4)}
+.rg i.b::after{content:"";position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--cla)}
+.rg i.sel{outline:2px solid var(--pink);outline-offset:1px}
+.scroll{overflow-x:auto}
+.key{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:10px}.key s{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px;text-decoration:none}
+.bars .r{display:grid;grid-template-columns:minmax(80px,130px) minmax(0,1fr) 56px;gap:10px;align-items:center;margin:10px 0;font-size:14px}
+.bars .r span:last-child{text-align:right;white-space:nowrap;font-weight:700}
+.bars .m{height:12px;border-radius:6px;background:#ffffff10;overflow:hidden}.bars .m i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--teal2),var(--teal))}
+.bars.p .m i{background:linear-gradient(90deg,#7a3446,var(--pink))}
+.blk{margin-top:10px;padding:12px 14px;border-radius:14px;background:#ef6b9214;border-left:3px solid var(--cla);font-size:15px}
+.blk cite{display:block;font-style:normal;font-size:12px;color:var(--mut);margin-top:4px}
+.two.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:900px){.two,.two.even{grid-template-columns:1fr}}
+</style>
+<section class="wrap">
   <div class="two">
-    <div class="wins"><h3>Highlights</h3><div id="wins"></div></div>
-    <div class="wins"><h3>Blockers needing help</h3><div id="blocks"></div></div>
-  </div>
-
-  <div class="feed"><div class="gh"><h3 id="feedHead">Full entries</h3><span><button id="csvBtn" hidden>Download CSV</button> <button id="printBtn">Print</button></span></div><div id="feed"></div></div>
-</div></section>
-
-<section id="v-people" class="band" hidden><div class="wrap">
-  <h2>Employee accounts</h2>
-  <p class="mut" style="margin:8px 0 0;max-width:70ch">Open an account for each team member. Give them their Employee ID and temporary password; they can change the password under My account.</p>
-  <div class="card" style="margin-top:20px">
-    <h3>Open a new account</h3>
-    <form id="addForm">
-    <div class="add2">
-      <div><label for="pName">Full name</label><input id="pName" required maxlength="80"></div>
-      <div><label for="pId">Employee ID (or their email)</label><input id="pId" required maxlength="60" placeholder="e.g. EMP014"></div>
-      <div><label for="pPw">Temporary password</label><div style="display:flex;gap:6px"><input id="pPw" required minlength="8" maxlength="64"><button type="button" id="genPw" title="Make a new password">New</button></div></div>
-      <div><label for="pRole">Designation</label><input id="pRole" maxlength="80" placeholder="e.g. Site engineer"></div>
-      <div><label for="pDept">Department</label><input id="pDept" maxlength="80" placeholder="e.g. Operations" list="deptList"><datalist id="deptList"></datalist></div>
-      <div><label>&nbsp;</label><label class="chk"><input type="checkbox" id="pAdmin"> Admin (can manage accounts)</label></div>
+    <div class="card"><h2>Last 14 days</h2><p class="mut sm" style="margin:4px 0 0">Each square is one person's day. Darker teal = more hours; pink dot = a blocker.</p>
+      <div class="scroll"><div class="rg" id="rg"></div></div>
+      <div class="key"><span><s style="border:1.5px solid var(--line)"></s>Not filed</span><span><s style="background:var(--t1)"></s>&lt;4h</span><span><s style="background:var(--t2)"></s>4–6h</span><span><s style="background:var(--t3)"></s>6–8h</span><span><s style="background:var(--t4)"></s>8h+</span></div></div>
+    <div style="display:grid;gap:20px">
+      <div class="card bars"><h2>Hours by department</h2><div id="deptBars"></div></div>
+      <div class="card bars p"><h2>Where the hours went</h2><div id="typeBars"></div></div>
     </div>
-    <div class="save"><button class="pri" id="pAdd">Open account</button><span class="err" id="pMsg" style="margin:0"></span></div>
-    </form>
-    <div id="creds"></div>
   </div>
-  <div class="scroll"><table class="staff stack"><thead><tr><th>Name</th><th>Employee ID</th><th>Designation</th><th>Department</th><th>Role</th><th>Last filed</th><th></th></tr></thead><tbody id="staffBody"></tbody></table></div>
-  <div id="resetBox"></div>
-</div></section>
+  <div class="two even">
+    <div class="card"><h2>Blockers needing help</h2><div id="blocks"></div></div>
+    <div class="card"><h2>Stars of the week</h2><div id="stars"></div></div>
+  </div>
+</section>
 
-<section id="v-account" class="band" hidden><div class="wrap" style="max-width:520px">
-  <h2>My account</h2>
-  <p class="mut" id="acInfo" style="margin:8px 0 0"></p>
-  <form id="pwForm" class="card" style="margin-top:20px">
-    <h3>Change password</h3>
-    <div style="margin-top:14px"><label for="pwOld">Current password</label><input id="pwOld" type="password" required autocomplete="current-password"></div>
-    <div style="margin-top:14px"><label for="pwNew">New password (8+ characters)</label><input id="pwNew" type="password" required minlength="8" autocomplete="new-password"></div>
-    <div class="save"><button class="pri">Change password</button><span id="pwMsg" class="sm"></span></div>
-  </form>
-</div></section>
-</main>
-</div>
+<style>
+.foot{padding:36px 0 48px;text-align:center}
+.foot p{margin:10px 0 0}
+dialog{border:1px solid var(--line);border-radius:22px;background:var(--pan);color:var(--ink);padding:0;width:min(640px,94vw);max-height:88vh}
+dialog::backdrop{background:#000a}
+.dlg{padding:22px;overflow:auto;max-height:88vh}
+.dlg table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+.dlg th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;border-bottom:1px solid var(--line);padding:6px 4px}
+.dlg td{padding:8px 4px;border-bottom:1px dashed var(--line)}.dlg td.n{text-align:right;white-space:nowrap}
+.dlg .meta{display:grid;gap:10px;margin-top:14px;font-size:15px}.dlg .meta b{display:block;font-size:12px;color:var(--mut)}
+.x{position:sticky;top:0;float:right;width:44px;padding:0;justify-content:center}
+.note{font-size:12px;color:var(--mut)}
+</style>
+<footer class="foot"><div class="wrap">
+  <a class="btn login" href="app.html">Staff / Admin login →</a>
+  <p class="note">Employees file their day after logging in. This board updates live and needs no login.</p>
+  <p class="note" id="err" style="color:var(--cla)"></p>
+</div></footer>
 
-<script type="module" src="app.js"></script>
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+
+<script type="module" src="board.js"></script>
 </body>
 </html>

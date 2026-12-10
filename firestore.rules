@@ -1,12 +1,12 @@
 rules_version = '2';
 
-// SNBP Daily Task — Firestore security rules
+// SNBP Daily Task — Firestore security rules (v2)
 // Paste this whole file into Firebase console → Firestore Database → Rules → Publish.
 //
 // Who can do what:
-//   • Anyone signed in with an ACTIVE account can read the team dashboard.
-//   • Each employee can write only their own daily entries.
-//   • Only admins can open, change or close accounts.
+//   • Anyone (no login) can READ the team board: days/* and roster/*.
+//   • Each employee can write only their own entry inside a day document.
+//   • Only admins can open, edit or close accounts.
 //   • The very first admin can create themselves once, before setup is marked done.
 
 service cloud.firestore {
@@ -18,6 +18,13 @@ service cloud.firestore {
     function isStaff() { return signedIn() && exists(staffPath(request.auth.uid)) && me().active == true; }
     function isAdmin() { return isStaff() && me().admin == true; }
     function setupPath() { return /databases/$(database)/documents/meta/setup; }
+    function bootstrapping(uid) {
+      return signedIn() && request.auth.uid == uid && !exists(setupPath()) && existsAfter(setupPath());
+    }
+    function validEntry(e, date) {
+      return e is map && e.date == date && e.emp == me().emp
+        && e.tasks is list && e.tasks.size() <= 30;
+    }
 
     // Tells the sign-in page whether the first admin still has to be created.
     match /meta/setup {
@@ -28,32 +35,41 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Private account records (admin flag, login ID). Staff can read; admins write.
     match /staff/{uid} {
       allow read: if isStaff() || (signedIn() && request.auth.uid == uid);
       allow create: if isAdmin()
-        || (signedIn() && request.auth.uid == uid
-            && !exists(setupPath()) && existsAfter(setupPath())
+        || (bootstrapping(uid)
             && request.resource.data.admin == true
             && request.resource.data.active == true);
       allow update: if isAdmin();
       allow delete: if false;
     }
 
+    // Public names for the team board: name, Employee ID, designation, department, active.
+    match /roster/{uid} {
+      allow read: if true;
+      allow create: if isAdmin() || bootstrapping(uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // One document per day (id = YYYY-MM-DD). Each field is one employee's entry, keyed by Employee ID.
+    match /days/{date} {
+      allow read: if true;
+      allow create: if isAdmin() || isStaff()
+        && request.resource.data.keys().hasOnly([me().emp])
+        && validEntry(request.resource.data[me().emp], date);
+      allow update: if isAdmin()
+        || (isStaff()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([me().emp])
+            && (!(me().emp in request.resource.data) || validEntry(request.resource.data[me().emp], date)));
+      allow delete: if isAdmin();
+    }
+
+    // Entries saved by the first version. Kept readable so an admin's browser can move them into days/*.
     match /entries/{id} {
       allow read: if isStaff();
-      allow create: if isStaff()
-        && request.resource.data.emp == me().emp
-        && id == me().emp + '_' + request.resource.data.date
-        && request.resource.data.date is string
-        && request.resource.data.tasks is list
-        && request.resource.data.tasks.size() <= 30;
-      allow update: if isStaff()
-        && resource.data.emp == me().emp
-        && request.resource.data.emp == me().emp
-        && request.resource.data.date == resource.data.date
-        && request.resource.data.tasks is list
-        && request.resource.data.tasks.size() <= 30;
-      allow delete: if isAdmin() || (isStaff() && resource.data.emp == me().emp);
+      allow write: if false;
     }
   }
 }

@@ -4,7 +4,8 @@ A free daily activity log for the SNBP team. Every evening each employee signs i
 
 - **Hosting:** GitHub Pages (free)
 - **Logins and data:** Google Firebase, Spark plan (free, no card needed)
-- **Live site:** `https://snbpwakadcampus.github.io/DailyTask/` (once step 4 is done)
+- **Team board (public, no login):** `https://snbpwakadcampus.github.io/DailyTask/`
+- **Staff / Admin login:** `https://snbpwakadcampus.github.io/DailyTask/app.html`
 
 The free Firebase plan allows 50,000 reads and 20,000 writes a day. A team of up to ~100 people opening the dashboard a few times a day stays well inside that.
 
@@ -43,6 +44,10 @@ Open the live site. Because no one has signed up yet, it shows **Create the firs
 
 ## Daily use
 
+**Team board.** The main link opens a live, read-only board anyone can view without logging in: who has filed today, hours, wins, blockers, the last 14 days, and each person's full day on tap. **TV mode** fills the screen for a campus display. Anyone with the link can see it, so only share it where that is fine.
+
+**Editing someone's details.** *People* → **Edit** next to their name → change name, designation or department → **Save changes**. The Employee ID is their login and can't be changed.
+
 **Admin: adding an employee.** *People* tab → name, Employee ID, designation, department → a temporary password is filled in for you → **Open account**. Press **Copy message** and send it to the employee on WhatsApp or email. Tick *Admin* for anyone who should manage accounts too.
 
 **Employee: every evening.** Open the site → *My day* → add tasks with type, hours and status → win, blockers, plan, energy → **File my day**. You can edit today's entry any time, and fill in up to 7 days back if you missed one. Change your password under *My account*.
@@ -64,7 +69,8 @@ Edit [`config.js`](config.js):
 ## Files
 | File | What it is |
 |---|---|
-| `index.html` | The page layout |
+| `index.html` + `board.js` | Public team board (no login) |
+| `app.html` | Staff / admin app layout |
 | `app.css` | The look |
 | `app.js` | The app: sign-in, daily form, dashboard, accounts |
 | `config.js` | Your Firebase settings and options |
