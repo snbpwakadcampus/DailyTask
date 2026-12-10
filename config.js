@@ -9,12 +9,12 @@
 */
 window.SNBP_CONFIG = {
   firebase: {
-    apiKey: "",
-    authDomain: "",
-    projectId: "",
-    storageBucket: "",
-    messagingSenderId: "",
-    appId: ""
+    apiKey: "AIzaSyAZLvpA3ZgIr_JIfRxPQf3Qg-nDMku5ZY0",
+    authDomain: "snbp-daily-task.firebaseapp.com",
+    projectId: "snbp-daily-task",
+    storageBucket: "snbp-daily-task.firebasestorage.app",
+    messagingSenderId: "385869101113",
+    appId: "1:385869101113:web:79afbb1cfad622053f75e8"
   },
 
   // Employee IDs are turned into login names like "emp001@snbp.staff".
